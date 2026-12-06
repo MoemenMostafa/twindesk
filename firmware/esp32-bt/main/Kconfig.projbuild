@@ -1,0 +1,32 @@
+menu "Edge KM switch (ESP32)"
+
+    choice KM_TARGET
+        prompt "Target hardware"
+        default KM_TARGET_BOARD
+        help
+            Selects the UART used for the link to RP2040-A.
+
+        config KM_TARGET_BOARD
+            bool "Custom PCB: link on UART0 (TX GPIO1, RX GPIO3), console off"
+            help
+                RP2040-A also uses this UART to flash the ESP32 ROM bootloader.
+                Requires CONFIG_ESP_CONSOLE_NONE=y and log level None (see sdkconfig.defaults).
+
+        config KM_TARGET_BREADBOARD
+            bool "ESP32 DevKitC breadboard: link on UART2 (TX GPIO17, RX GPIO16)"
+            help
+                The console stays on UART0 / the DevKit USB port with normal logging.
+                Use sdkconfig.defaults.breadboard (see README.md).
+    endchoice
+
+    config KM_PAIR_SCAN_SECONDS
+        int "Pairing scan time (seconds, split between Classic inquiry and BLE scan)"
+        range 4 30
+        default 10
+
+    config KM_BLE_RETRY_MS
+        int "Retry interval for disconnected BLE devices (ms)"
+        range 1000 60000
+        default 5000
+
+endmenu

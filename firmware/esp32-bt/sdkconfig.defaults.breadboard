@@ -1,0 +1,10 @@
+# Overlay for the ESP32 DevKitC breadboard build. Use together with sdkconfig.defaults:
+#   idf.py -B build-bb -D SDKCONFIG=sdkconfig.breadboard \
+#          -D SDKCONFIG_DEFAULTS="sdkconfig.defaults;sdkconfig.defaults.breadboard" build
+# Link on UART2 (TX GPIO17, RX GPIO16); console and logs stay on UART0 / the DevKit USB port.
+
+CONFIG_KM_TARGET_BREADBOARD=y
+
+CONFIG_ESP_CONSOLE_UART_DEFAULT=y
+CONFIG_BOOTLOADER_LOG_LEVEL_INFO=y
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

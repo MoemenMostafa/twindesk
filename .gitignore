@@ -1,0 +1,14 @@
+# local tool config
+.claude/
+
+# build output
+build*/
+firmware/esp32-bt/sdkconfig
+firmware/esp32-bt/sdkconfig.old
+firmware/tests/test_km
+*.o
+*.uf2
+*.elf
+
+# scratch screenshots
+schematic/shot_test.png

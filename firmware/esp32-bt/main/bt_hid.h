@@ -1,0 +1,14 @@
+// esp_hidh handling: connection table, report parsing, link events, pairing/forget/reconnect worker.
+#ifndef BT_HID_H
+#define BT_HID_H
+
+#include <stdint.h>
+
+#include "esp_err.h"
+
+esp_err_t bt_hid_init(void);   // after bt_gap_init(); sends the boot KM_T_BT_STATUS
+void bt_hid_request_pair(void);   // non-blocking, handled by the worker task
+void bt_hid_request_forget(void); // non-blocking, handled by the worker task
+void bt_hid_set_leds(uint8_t km_led_bits);
+
+#endif

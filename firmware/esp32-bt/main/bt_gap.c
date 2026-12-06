@@ -1,0 +1,298 @@
+#include "bt_gap.h"
+
+#include <inttypes.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "esp_bt.h"
+#include "esp_bt_device.h"
+#include "esp_bt_main.h"
+#include "esp_check.h"
+#include "esp_gap_ble_api.h"
+#include "esp_gap_bt_api.h"
+#include "esp_gatt_defs.h"
+#include "esp_hidh.h"
+#include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "sdkconfig.h"
+
+static const char *TAG = "bt_gap";
+
+#define MAX_CANDIDATES 16
+#define RSSI_UNKNOWN   (-100) // Classic inquiry results may omit RSSI
+
+static bt_scan_result_t s_cand[MAX_CANDIDATES];
+static int s_ncand;
+static portMUX_TYPE s_cand_mux = portMUX_INITIALIZER_UNLOCKED;
+static SemaphoreHandle_t s_bt_done;   // Classic discovery stopped
+static SemaphoreHandle_t s_ble_done;  // BLE scan step finished (param set / start failed / complete)
+static volatile bool s_bt_discovering;
+
+static void add_candidate(const uint8_t bda[6], uint8_t transport, uint8_t addr_type, int rssi) {
+    portENTER_CRITICAL(&s_cand_mux);
+    int i;
+    for (i = 0; i < s_ncand; i++)
+        if (memcmp(s_cand[i].bda, bda, 6) == 0) break;
+    if (i == s_ncand) {
+        if (s_ncand >= MAX_CANDIDATES) {
+            portEXIT_CRITICAL(&s_cand_mux);
+            return;
+        }
+        s_ncand++;
+        memcpy(s_cand[i].bda, bda, 6);
+        s_cand[i].rssi = rssi;
+    } else if (rssi > s_cand[i].rssi) {
+        s_cand[i].rssi = rssi;
+    }
+    s_cand[i].transport = transport;
+    s_cand[i].addr_type = addr_type;
+    portEXIT_CRITICAL(&s_cand_mux);
+}
+
+// ---------------------------------------------------------------- Classic GAP
+
+static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
+    switch (event) {
+    case ESP_BT_GAP_DISC_RES_EVT: {
+        uint32_t cod = 0;
+        int rssi = RSSI_UNKNOWN;
+        bool have_cod = false;
+        for (int i = 0; i < param->disc_res.num_prop; i++) {
+            esp_bt_gap_dev_prop_t *p = &param->disc_res.prop[i];
+            if (p->type == ESP_BT_GAP_DEV_PROP_COD && p->len >= 4) {
+                memcpy(&cod, p->val, sizeof(cod));
+                have_cod = true;
+            } else if (p->type == ESP_BT_GAP_DEV_PROP_RSSI && p->len >= 1) {
+                rssi = *(int8_t *)p->val;
+            }
+        }
+        if (have_cod && esp_bt_gap_get_cod_major_dev(cod) == ESP_BT_COD_MAJOR_DEV_PERIPHERAL) {
+            ESP_LOGI(TAG, "BT peripheral " ESP_BD_ADDR_STR " cod 0x%06" PRIx32 " rssi %d",
+                     ESP_BD_ADDR_HEX(param->disc_res.bda), cod, rssi);
+            add_candidate(param->disc_res.bda, ESP_HID_TRANSPORT_BT, 0, rssi);
+        }
+        break;
+    }
+    case ESP_BT_GAP_DISC_STATE_CHANGED_EVT:
+        if (param->disc_st_chg.state == ESP_BT_GAP_DISCOVERY_STOPPED && s_bt_discovering) {
+            s_bt_discovering = false;
+            xSemaphoreGive(s_bt_done);
+        }
+        break;
+    case ESP_BT_GAP_AUTH_CMPL_EVT:
+        ESP_LOGI(TAG, "BT auth " ESP_BD_ADDR_STR " status %d", ESP_BD_ADDR_HEX(param->auth_cmpl.bda),
+                 param->auth_cmpl.stat);
+        break;
+    case ESP_BT_GAP_PIN_REQ_EVT: {
+        // Legacy pairing: fixed PIN 0000 (16 digits of zero if the device demands a 16-digit PIN).
+        esp_bt_pin_code_t pin;
+        memset(pin, '0', sizeof(pin));
+        esp_bt_gap_pin_reply(param->pin_req.bda, true, param->pin_req.min_16_digit ? 16 : 4, pin);
+        break;
+    }
+#if CONFIG_BT_SSP_ENABLED
+    case ESP_BT_GAP_CFM_REQ_EVT: // Just Works / numeric comparison: accept
+        esp_bt_gap_ssp_confirm_reply(param->cfm_req.bda, true);
+        break;
+    case ESP_BT_GAP_KEY_REQ_EVT: // should not happen with IO cap NONE
+        esp_bt_gap_ssp_passkey_reply(param->key_req.bda, true, 0);
+        break;
+    case ESP_BT_GAP_KEY_NOTIF_EVT:
+        ESP_LOGI(TAG, "BT passkey notify %06" PRIu32, param->key_notif.passkey);
+        break;
+#endif
+    default:
+        break;
+    }
+}
+
+// ---------------------------------------------------------------- BLE GAP
+
+static bool ble_is_hid(esp_ble_gap_cb_param_t *p) {
+    uint8_t *adv = p->scan_rst.ble_adv;
+    uint8_t len = 0;
+    // VERIFY: esp_ble_resolve_adv_data() is deprecated in newer IDF in favour of
+    // esp_ble_resolve_adv_data_by_type(adv, adv_len, type, &len); both exist in v5.2.
+    static const uint8_t uuid_types[] = {ESP_BLE_AD_TYPE_16SRV_CMPL, ESP_BLE_AD_TYPE_16SRV_PART};
+    for (size_t t = 0; t < sizeof(uuid_types); t++) {
+        uint8_t *u = esp_ble_resolve_adv_data(adv, uuid_types[t], &len);
+        for (uint8_t i = 0; u && i + 1 < len; i += 2)
+            if ((u[i] | (u[i + 1] << 8)) == ESP_GATT_UUID_HID_SVC) return true;
+    }
+    uint8_t *a = esp_ble_resolve_adv_data(adv, ESP_BLE_AD_TYPE_APPEARANCE, &len);
+    if (a && len >= 2) {
+        uint16_t app = (uint16_t)(a[0] | (a[1] << 8));
+        if ((app & 0xFFC0) == 0x03C0) return true; // HID category: generic, keyboard 0x3C1, mouse 0x3C2, ...
+    }
+    return false;
+}
+
+static void ble_gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
+    switch (event) {
+    case ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT:
+        xSemaphoreGive(s_ble_done);
+        break;
+    case ESP_GAP_BLE_SCAN_START_COMPLETE_EVT:
+        if (param->scan_start_cmpl.status != ESP_BT_STATUS_SUCCESS) xSemaphoreGive(s_ble_done);
+        break;
+    case ESP_GAP_BLE_SCAN_RESULT_EVT:
+        if (param->scan_rst.search_evt == ESP_GAP_SEARCH_INQ_RES_EVT) {
+            if (ble_is_hid(param)) {
+                ESP_LOGI(TAG, "BLE HID " ESP_BD_ADDR_STR " type %d rssi %d", ESP_BD_ADDR_HEX(param->scan_rst.bda),
+                         param->scan_rst.ble_addr_type, param->scan_rst.rssi);
+                add_candidate(param->scan_rst.bda, ESP_HID_TRANSPORT_BLE, param->scan_rst.ble_addr_type,
+                              param->scan_rst.rssi);
+            }
+        } else if (param->scan_rst.search_evt == ESP_GAP_SEARCH_INQ_CMPL_EVT) {
+            xSemaphoreGive(s_ble_done);
+        }
+        break;
+    case ESP_GAP_BLE_SEC_REQ_EVT: // peripheral asks for security: accept
+        esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
+        break;
+    case ESP_GAP_BLE_NC_REQ_EVT:
+        esp_ble_confirm_reply(param->ble_security.key_notif.bd_addr, true);
+        break;
+    case ESP_GAP_BLE_PASSKEY_REQ_EVT: // should not happen with IO cap NONE
+        esp_ble_passkey_reply(param->ble_security.ble_req.bd_addr, true, 0);
+        break;
+    case ESP_GAP_BLE_AUTH_CMPL_EVT:
+        ESP_LOGI(TAG, "BLE auth " ESP_BD_ADDR_STR " %s (reason 0x%x)",
+                 ESP_BD_ADDR_HEX(param->ble_security.auth_cmpl.bd_addr),
+                 param->ble_security.auth_cmpl.success ? "ok" : "failed", param->ble_security.auth_cmpl.fail_reason);
+        break;
+    default:
+        break;
+    }
+}
+
+// ---------------------------------------------------------------- init
+
+esp_err_t bt_gap_init(void) {
+    s_bt_done = xSemaphoreCreateBinary();
+    s_ble_done = xSemaphoreCreateBinary();
+
+    esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+    // VERIFY: field names of esp_bt_controller_config_t for the original ESP32 (mode,
+    // bt_max_acl_conn). They mirror CONFIG_BTDM_CTRL_MODE_BTDM / CONFIG_BTDM_CTRL_BR_EDR_MAX_ACL_CONN
+    // from sdkconfig.defaults already, so these two lines can be dropped if they don't compile.
+    bt_cfg.mode = ESP_BT_MODE_BTDM;
+    bt_cfg.bt_max_acl_conn = CONFIG_BTDM_CTRL_BR_EDR_MAX_ACL_CONN;
+    ESP_RETURN_ON_ERROR(esp_bt_controller_init(&bt_cfg), TAG, "controller init");
+    ESP_RETURN_ON_ERROR(esp_bt_controller_enable(ESP_BT_MODE_BTDM), TAG, "controller enable");
+    // VERIFY: v5.2 also offers esp_bluedroid_init_with_cfg(); plain esp_bluedroid_init() still works.
+    ESP_RETURN_ON_ERROR(esp_bluedroid_init(), TAG, "bluedroid init");
+    ESP_RETURN_ON_ERROR(esp_bluedroid_enable(), TAG, "bluedroid enable");
+
+    // VERIFY: esp_bt_dev_set_device_name() is deprecated from v5.2 (esp_bt_gap_set_device_name /
+    // esp_ble_gap_set_device_name); deprecated only warns.
+    esp_bt_dev_set_device_name("Edge KM Switch");
+
+    // Classic: Just Works SSP, legacy PIN 0000, connectable (bonded keyboards reconnect to us) but
+    // not discoverable.
+    ESP_RETURN_ON_ERROR(esp_bt_gap_register_callback(bt_gap_cb), TAG, "bt gap cb");
+#if CONFIG_BT_SSP_ENABLED
+    esp_bt_io_cap_t iocap = ESP_BT_IO_CAP_NONE;
+    esp_bt_gap_set_security_param(ESP_BT_SP_IOCAP_MODE, &iocap, sizeof(iocap));
+#endif
+    esp_bt_pin_code_t pin = {'0', '0', '0', '0'};
+    esp_bt_gap_set_pin(ESP_BT_PIN_TYPE_VARIABLE, 0, pin); // variable: we answer ESP_BT_GAP_PIN_REQ_EVT
+    ESP_RETURN_ON_ERROR(esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_NON_DISCOVERABLE), TAG, "scan mode");
+
+    // BLE: bonding with Secure Connections, no IO (Just Works), distribute enc + id keys.
+    ESP_RETURN_ON_ERROR(esp_ble_gap_register_callback(ble_gap_cb), TAG, "ble gap cb");
+    esp_ble_auth_req_t auth = ESP_LE_AUTH_REQ_SC_BOND;
+    esp_ble_io_cap_t ble_iocap = ESP_IO_CAP_NONE;
+    uint8_t key_size = 16;
+    uint8_t init_key = ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK;
+    uint8_t rsp_key = ESP_BLE_ENC_KEY_MASK | ESP_BLE_ID_KEY_MASK;
+    esp_ble_gap_set_security_param(ESP_BLE_SM_AUTHEN_REQ_MODE, &auth, sizeof(auth));
+    esp_ble_gap_set_security_param(ESP_BLE_SM_IOCAP_MODE, &ble_iocap, sizeof(ble_iocap));
+    esp_ble_gap_set_security_param(ESP_BLE_SM_MAX_KEY_SIZE, &key_size, sizeof(key_size));
+    esp_ble_gap_set_security_param(ESP_BLE_SM_SET_INIT_KEY, &init_key, sizeof(init_key));
+    esp_ble_gap_set_security_param(ESP_BLE_SM_SET_RSP_KEY, &rsp_key, sizeof(rsp_key));
+    return ESP_OK;
+}
+
+// ---------------------------------------------------------------- scan
+
+bool bt_gap_scan_best(uint32_t seconds, bt_scan_skip_fn skip, bt_scan_result_t *best) {
+    portENTER_CRITICAL(&s_cand_mux);
+    s_ncand = 0;
+    portEXIT_CRITICAL(&s_cand_mux);
+    xSemaphoreTake(s_bt_done, 0);
+    xSemaphoreTake(s_ble_done, 0);
+
+    uint32_t bt_s = seconds / 2, ble_s = seconds - bt_s;
+
+    // Classic inquiry first (inquiry length unit = 1.28 s), then BLE, like esp_hid_gap.c.
+    int inq_len = (int)((bt_s * 100 + 127) / 128);
+    if (inq_len < 1) inq_len = 1;
+    if (inq_len > 0x30) inq_len = 0x30;
+    s_bt_discovering = true;
+    if (esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, inq_len, 0) == ESP_OK) {
+        if (xSemaphoreTake(s_bt_done, pdMS_TO_TICKS(bt_s * 1000 + 3000)) != pdTRUE) {
+            esp_bt_gap_cancel_discovery();
+            xSemaphoreTake(s_bt_done, pdMS_TO_TICKS(1000));
+        }
+    }
+    s_bt_discovering = false;
+
+    esp_ble_scan_params_t sp = {
+        .scan_type = BLE_SCAN_TYPE_ACTIVE,
+        .own_addr_type = BLE_ADDR_TYPE_PUBLIC,
+        .scan_filter_policy = BLE_SCAN_FILTER_ALLOW_ALL,
+        .scan_interval = 0x50, // 50 ms
+        .scan_window = 0x30,   // 30 ms
+        .scan_duplicate = BLE_SCAN_DUPLICATE_DISABLE,
+    };
+    if (esp_ble_gap_set_scan_params(&sp) == ESP_OK && xSemaphoreTake(s_ble_done, pdMS_TO_TICKS(1000)) == pdTRUE) {
+        if (esp_ble_gap_start_scanning(ble_s) == ESP_OK) {
+            if (xSemaphoreTake(s_ble_done, pdMS_TO_TICKS(ble_s * 1000 + 2000)) != pdTRUE) esp_ble_gap_stop_scanning();
+        }
+    }
+
+    bool found = false;
+    portENTER_CRITICAL(&s_cand_mux);
+    bt_scan_result_t cand[MAX_CANDIDATES];
+    int n = s_ncand;
+    memcpy(cand, s_cand, sizeof(cand));
+    portEXIT_CRITICAL(&s_cand_mux);
+    for (int i = 0; i < n; i++) {
+        if (skip && skip(cand[i].bda)) continue;
+        if (!found || cand[i].rssi > best->rssi) {
+            *best = cand[i];
+            found = true;
+        }
+    }
+    ESP_LOGI(TAG, "scan: %d candidates, %s", n, found ? "picked one" : "none usable");
+    return found;
+}
+
+// ---------------------------------------------------------------- bonds
+
+void bt_gap_remove_bond(const uint8_t bda[6], uint8_t transport) {
+    uint8_t a[6];
+    memcpy(a, bda, 6);
+    if (transport == ESP_HID_TRANSPORT_BLE) esp_ble_remove_bond_device(a);
+    else esp_bt_gap_remove_bond_device(a);
+}
+
+void bt_gap_remove_all_bonds(void) {
+    int n = esp_bt_gap_get_bond_device_num();
+    if (n > 0) {
+        esp_bd_addr_t *list = malloc(sizeof(esp_bd_addr_t) * n);
+        if (list && esp_bt_gap_get_bond_device_list(&n, list) == ESP_OK)
+            for (int i = 0; i < n; i++) esp_bt_gap_remove_bond_device(list[i]);
+        free(list);
+    }
+    n = esp_ble_get_bond_device_num();
+    if (n > 0) {
+        esp_ble_bond_dev_t *list = malloc(sizeof(esp_ble_bond_dev_t) * n);
+        if (list && esp_ble_get_bond_device_list(&n, list) == ESP_OK)
+            for (int i = 0; i < n; i++) esp_ble_remove_bond_device(list[i].bd_addr);
+        free(list);
+    }
+    ESP_LOGI(TAG, "all bonds removed");
+}

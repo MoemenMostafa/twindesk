@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.13)
+
+# Needs PICO_SDK_PATH (SDK 2.x) and PICO_PIO_USB_PATH (https://github.com/sekigon-gonnoc/Pico-PIO-USB)
+set(PICO_BOARD pico CACHE STRING "")
+include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
+project(edge_km_a C CXX ASM)
+set(CMAKE_C_STANDARD 11)
+pico_sdk_init()
+
+if(NOT DEFINED ENV{PICO_PIO_USB_PATH})
+  message(FATAL_ERROR "Set PICO_PIO_USB_PATH to your Pico-PIO-USB checkout")
+endif()
+add_subdirectory($ENV{PICO_PIO_USB_PATH} pico_pio_usb)
+
+set(FW ${CMAKE_CURRENT_LIST_DIR}/..)
+add_executable(edge_km_a
+  src/main.c
+  src/km_core.c
+  ${FW}/common/km_proto.c
+  ${FW}/common/hid_parser.c
+  ${FW}/rp2040-common/km_usb.c
+  # TinyUSB's PIO-USB host driver
+  ${PICO_TINYUSB_PATH}/src/portable/raspberrypi/pio_usb/hcd_pio_usb.c
+)
+target_include_directories(edge_km_a PRIVATE src ${FW}/common ${FW}/rp2040-common)
+target_compile_definitions(edge_km_a PRIVATE PIO_USB_USE_TINYUSB KM_USB_PRODUCT="Edge KM Switch (PC 1)")
+target_link_libraries(edge_km_a PRIVATE
+  pico_stdlib pico_multicore pico_unique_id hardware_uart
+  pico_pio_usb tinyusb_device tinyusb_host tinyusb_board)
+pico_add_extra_outputs(edge_km_a)
