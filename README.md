@@ -32,6 +32,7 @@ snap-fit shell.
 | ✅ | Shared firmware code: host tests pass (`make -C firmware/tests`) |
 | ⚠️ | ESP32 / RP2040 programs not compiled yet |
 | ⚠️ | Gerbers, BOM and pick-and-place not exported yet |
+| ✅ | U7 is an AP2112K-3.3 (600 mA, 250 mV dropout) for headroom on a sagging USB port |
 | ⚠️ | Shell snap bead (0.4 mm) needs a test print |
 
 ## Notes for ordering

@@ -4,7 +4,7 @@
 
 const LCSC = {
   ESP32: 'C701341', RP2040: 'C2040', FLASH: 'C2843335', XTAL: 'C9002', ISO: 'C471590',
-  LDO_A: 'C6186', LDO_B: 'C5446', PSW: 'C212302', ESD: 'C7519', SS34: 'C8678',
+  LDO_A: 'C51118', LDO_B: 'C5446', PSW: 'C212302', ESD: 'C7519', SS34: 'C8678',
   USBC: 'C165948', USBA: 'C46407', SW: 'C318884', SW_TALL: 'C49274335', LED_G: 'C72043', LED_B: 'C72041',
   C100N: 'C307331', C1U: 'C52923', C10U: 'C19702', C22U: 'C45783', C15P: 'C1548',
   R27: 'C25100', R1K: 'C11702', R5K1: 'C25905', R10K: 'C25744', R330: 'C25104', R20K: 'C25765',
@@ -30,7 +30,7 @@ add('U11', LCSC.ESD, P1, { 1: 'PC1_DP', 6: 'PC1_DP', 3: 'PC1_DM', 4: 'PC1_DM', 2
 add('D1', LCSC.SS34, P1, { 2: 'VBUS_PWR', 1: '+5V' });
 add('D2', LCSC.SS34, P1, { 2: 'VBUS_PC1', 1: '+5V' });
 // 3.3 V for side A (ESP32 peaks ~500 mA during RF calibration)
-add('U7', LCSC.LDO_A, P1, { 3: '+5V', 2: '+3V3', 4: '+3V3', 1: 'GND' });
+add('U7', LCSC.LDO_A, P1, { 1: '+5V', 3: '+5V', 2: 'GND', 5: '+3V3' }); // AP2112K-3.3: 600 mA, 250 mV dropout; EN tied to VIN, pin 4 NC
 two('C20', LCSC.C10U, P1, '+5V', 'GND');
 two('C21', LCSC.C22U, P1, '+3V3', 'GND');
 two('C22', LCSC.C22U, P1, '+3V3', 'GND');
