@@ -4,7 +4,7 @@ ESP32-WROOM-32E acting as a Bluetooth HID **host** for keyboards and mice, Class
 It parses their reports with the shared `../common/hid_parser.c` and sends normalized events to
 RP2040-A over the `../common/km_proto` UART link (921600 8N1). RP2040-A does all switching.
 
-ESP-IDF **v5.2 or newer**, target `esp32`.
+ESP-IDF **v5.2 or newer**, target `esp32` (or `esp32c3` for the BLE-only breadboard build).
 
 ## Layout
 
@@ -56,6 +56,26 @@ Wiring:
 | GND | GND |
 
 Power the DevKitC from its own USB cable (do not join the 5 V / 3V3 rails). Both sides are 3.3 V logic.
+
+### Breadboard (Waveshare ESP32-C3-Zero, BLE only)
+
+The ESP32-C3 has no Bluetooth Classic radio: this build pairs BLE keyboards and mice only. The link
+is on UART0 (TX GPIO21, RX GPIO20) and the console and logs move to the C3's native USB port.
+`sdkconfig.defaults.esp32c3` is applied automatically for the esp32c3 target:
+
+```sh
+idf.py -B build-c3 -D SDKCONFIG=sdkconfig.c3 set-target esp32c3
+idf.py -B build-c3 -D SDKCONFIG=sdkconfig.c3 build
+idf.py -B build-c3 -D SDKCONFIG=sdkconfig.c3 -p /dev/ttyACM0 flash monitor
+```
+
+Hold the C3's BOOT button (GPIO9) while plugging it in if flashing doesn't start.
+
+| ESP32-C3-Zero | RP2040-A |
+|---------|-----------------|
+| GPIO21 (UART0 TX) | GP1 (UART0 RX) |
+| GPIO20 (UART0 RX) | GP0 (UART0 TX) |
+| GND | GND |
 
 ## Behaviour
 

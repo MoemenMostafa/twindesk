@@ -6,6 +6,7 @@
 // Pins:
 //   GP0/GP1  UART0 TX/RX <-> isolator <-> RP2040-A GP5/GP4
 //   GP25     on-board LED of a Pico (breadboard only): on = PC 2 mounted
+//   GP16     on-board RGB LED of a Waveshare RP2040-Zero (KM_BOARD=zero): blue = PC 2 mounted
 
 #include <string.h>
 
@@ -17,11 +18,26 @@
 
 #include "km_proto.h"
 #include "km_usb.h"
+#if KM_BOARD_ZERO
+#include "km_rgb.h"
+#endif
 
 #define UART_A    uart0
 #define PIN_TX    0
 #define PIN_RX    1
+#if KM_BOARD_ZERO
+#define PIN_RGB   16
+#else
 #define PIN_LED   25
+#endif
+
+static void led_show(bool on) {
+#if KM_BOARD_ZERO
+    km_rgb_set(0, 0, on ? 255 : 0);
+#else
+    gpio_put(PIN_LED, on);
+#endif
+}
 
 static km_decoder_t dec;
 
@@ -59,8 +75,12 @@ static void handle_frame(const km_frame_t *f) {
 }
 
 int main(void) {
+#if KM_BOARD_ZERO
+    km_rgb_init(PIN_RGB);
+#else
     gpio_init(PIN_LED);
     gpio_set_dir(PIN_LED, GPIO_OUT);
+#endif
 
     uart_init(UART_A, KM_LINK_BAUD);
     gpio_set_function(PIN_TX, GPIO_FUNC_UART);
@@ -78,7 +98,7 @@ int main(void) {
         while (uart_is_readable(UART_A))
             if (km_decoder_push(&dec, (uint8_t)uart_getc(UART_A))) handle_frame(&dec.f);
         km_usb_task();
-        gpio_put(PIN_LED, tud_mounted());
+        led_show(tud_mounted());
         // repeat the status so A learns it after A reboots or the cable is replugged
         if (time_reached(next_status)) {
             send_status();

@@ -459,8 +459,12 @@ static void reconnect_pass(esp_hid_transport_t which) {
             if (esp_hidh_dev_open(d.bda, ESP_HID_TRANSPORT_BLE, d.addr_type)) pend_wait(2000); // let OPEN land
             else pend_wait(0);
         } else {
+#if CONFIG_BT_CLASSIC_ENABLED
             if (esp_hidh_dev_open(d.bda, ESP_HID_TRANSPORT_BT, 0)) pend_wait(CLASSIC_BOOT_WAIT_MS);
             else pend_wait(0);
+#else
+            pend_wait(0); // Classic record on a BLE-only chip (e.g. NVS carried over): skip it
+#endif
         }
     }
 }
@@ -468,7 +472,9 @@ static void reconnect_pass(esp_hid_transport_t which) {
 static void worker_task(void *arg) {
     // Boot: page every stored Classic device once (later they reconnect to us themselves on a key
     // press; we stay connectable), then BLE devices now and every CONFIG_KM_BLE_RETRY_MS.
+#if CONFIG_BT_CLASSIC_ENABLED
     reconnect_pass(ESP_HID_TRANSPORT_BT);
+#endif
     reconnect_pass(ESP_HID_TRANSPORT_BLE);
     for (;;) {
         req_t r;

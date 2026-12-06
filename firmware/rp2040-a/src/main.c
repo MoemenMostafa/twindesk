@@ -6,7 +6,7 @@
 // The cores talk through two pico queues: reports for PC 1 go core1 -> core0,
 // keyboard LEDs that PC 1 sets go core0 -> core1.
 //
-// Pins (PCB rev A and breadboard are the same on this chip):
+// Pins, PCB rev A and Pico breadboard (KM_BOARD=pico):
 //   GP0/GP1   UART0 TX/RX  <-> ESP32 (PCB: ESP UART0 GPIO3/GPIO1, breadboard: ESP GPIO16/GPIO17)
 //   GP2       PAIR button (to GND)       GP3   PC switch button (to GND)
 //   GP4/GP5   UART1 TX/RX  <-> RP2040-B through the isolator
@@ -14,6 +14,16 @@
 //   GP16/GP17 USB-A port 1 D+/D-        GP18/GP19 USB-A port 2 D+/D-
 //   GP20      ESP32 EN                   GP21  ESP32 IO0 (boot strap)
 //   GP26      USB-A VBUS enable (high = on)  GP27  USB-A overcurrent flag (low = fault)
+//
+// Waveshare RP2040-Zero breadboard (KM_BOARD=zero): GP16 is the on-board RGB LED and GP17-GP25
+// are only on pads underneath, so the USB-A ports move to edge pins. Only side-row pins are used.
+//   GP0/GP1   UART0 TX/RX  <-> ESP32-C3-Zero RX (GPIO20) / TX (GPIO21)
+//   GP4/GP5   UART1 TX/RX  <-> RP2040-B GP1/GP0
+//   GP14/GP15 USB-A port 1 D+/D-        GP26/GP27 USB-A port 2 D+/D-
+//   GP16      on-board RGB LED: yellow = PC 1, blue = PC 2, white blinking = pairing
+//   BOOT      on-board button: tap = switch PC, hold 2 s = pair, hold 8 s = forget all
+//   GP28/GP29 ESP32 EN / IO0 (only for a DevKitC; the C3-Zero has no EN pin and flashes over its own USB)
+//   GP2/GP3   USB-A VBUS enable / fault (no power switch on the breadboard: leave unconnected)
 
 #include <string.h>
 
@@ -34,10 +44,23 @@
 
 #define PIN_ESP_TX    0
 #define PIN_ESP_RX    1
-#define PIN_BTN_PAIR  2
-#define PIN_BTN_PC    3
 #define PIN_B_TX      4
 #define PIN_B_RX      5
+#if KM_BOARD_ZERO
+#include "hardware/structs/ioqspi.h"
+#include "hardware/structs/sio.h"
+#include "km_rgb.h"
+#include "pico/flash.h"
+#define PIN_RGB       16
+#define PIN_USBA1_DP  14
+#define PIN_USBA2_DP  26
+#define PIN_ESP_EN    28
+#define PIN_ESP_IO0   29
+#define PIN_VBUS_EN   2
+#define PIN_VBUS_FLT  3
+#else
+#define PIN_BTN_PAIR  2
+#define PIN_BTN_PC    3
 #define PIN_LED_PC1   6
 #define PIN_LED_PC2   7
 #define PIN_USBA1_DP  16
@@ -46,9 +69,12 @@
 #define PIN_ESP_IO0   21
 #define PIN_VBUS_EN   26
 #define PIN_VBUS_FLT  27
+#endif
 
 #define UART_ESP uart0
 #define UART_B   uart1
+
+static void leds_show(bool pc1, bool pc2);
 
 // Second USB-A port as its own PIO-USB root port. If your TinyUSB version doesn't route events for
 // a second root port, set this to 0 and plug a small hub into port 1 instead (CFG_TUH_HUB is on).
@@ -191,8 +217,7 @@ static void out_leds(uint8_t leds) {
 }
 
 static void out_switch(uint8_t pc) {
-    gpio_put(PIN_LED_PC1, pc == KM_PC1);
-    gpio_put(PIN_LED_PC2, pc == KM_PC2);
+    leds_show(pc == KM_PC1, pc == KM_PC2);
     // the PC we left must not see stuck keys or buttons
     if (pc == KM_PC2) {
         uint8_t d = 0;
@@ -361,18 +386,52 @@ static void usb_kbd_set_leds(uint8_t leds) {
 
 /* ---------------------------------------------------------------- buttons, LEDs, power */
 
+// PC 1 / PC 2 indicators. On the RP2040-Zero both live in the one RGB LED: yellow and blue, so
+// a board whose LED swaps red and green still shows the same colours; both on = white.
+static void leds_show(bool pc1, bool pc2) {
+#if KM_BOARD_ZERO
+    km_rgb_set(pc1 ? 255 : 0, pc1 ? 160 : 0, pc2 ? 255 : 0);
+#else
+    gpio_put(PIN_LED_PC1, pc1);
+    gpio_put(PIN_LED_PC2, pc2);
+#endif
+}
+
 typedef struct {
-    uint pin;
     bool down;
     uint32_t since;
     bool long_fired;
 } button_t;
 
-static button_t btn_pair = {.pin = PIN_BTN_PAIR}, btn_pc = {.pin = PIN_BTN_PC};
+#if KM_BOARD_ZERO
+// The BOOT button pulls the flash chip select (QSPI_SS) low. To read it, stop driving SS for a few
+// microseconds; nothing may run from flash meanwhile, so flash_safe_execute() parks core 0 and
+// turns interrupts off here. Same trick as pico-examples picoboot/button.
+static void __no_inline_not_in_flash_func(bootsel_read)(void *param) {
+    const uint cs = 1;
+    hw_write_masked(&ioqspi_hw->io[cs].ctrl, GPIO_OVERRIDE_LOW << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
+                    IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
+    for (volatile int i = 0; i < 200; ++i) {}
+    *(bool *)param = !(sio_hw->gpio_hi_in & (1u << cs));
+    hw_write_masked(&ioqspi_hw->io[cs].ctrl, GPIO_OVERRIDE_NORMAL << IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_LSB,
+                    IO_QSPI_GPIO_QSPI_SS_CTRL_OEOVER_BITS);
+}
 
+static bool bootsel_down(void) {
+    static bool last;
+    bool v = last;
+    if (flash_safe_execute(bootsel_read, &v, 2) == PICO_OK) last = v;
+    return last;
+}
+
+static button_t btn_boot;
+#else
+static button_t btn_pair, btn_pc;
+#endif
+
+#if !KM_BOARD_ZERO
 // returns 1 on short press release, 2 once when held for 5 s
-static int button_poll(button_t *b, uint32_t now) {
-    bool down = !gpio_get(b->pin);
+static int button_poll(button_t *b, bool down, uint32_t now) {
     int ev = 0;
     if (down && !b->down) {
         b->since = now;
@@ -386,19 +445,46 @@ static int button_poll(button_t *b, uint32_t now) {
     b->down = down;
     return ev;
 }
+#endif
 
+#if KM_BOARD_ZERO
+// One button: tap = switch PC, hold 2 s = pair (fires while held), keep holding to 8 s = forget all.
+// Game mode stays on its keyboard shortcut.
 static void buttons_task(uint32_t now) {
-    switch (button_poll(&btn_pair, now)) {
+    static uint32_t next_poll;
+    static uint8_t stage; // 0 nothing fired, 1 pair fired, 2 forget fired
+    if ((int32_t)(now - next_poll) < 0) return;
+    next_poll = now + 20; // each read parks core 0 for ~10 us
+    bool down = bootsel_down();
+    button_t *b = &btn_boot;
+    if (down && !b->down) {
+        b->since = now;
+        stage = 0;
+    } else if (down && stage == 0 && now - b->since > 2000) {
+        stage = 1;
+        out_action(KM_ACT_PAIR);
+    } else if (down && stage == 1 && now - b->since > 8000) {
+        stage = 2;
+        out_action(KM_ACT_FORGET);
+    } else if (!down && b->down && stage == 0 && now - b->since > 30) {
+        km_core_toggle();
+    }
+    b->down = down;
+}
+#else
+static void buttons_task(uint32_t now) {
+    switch (button_poll(&btn_pair, !gpio_get(PIN_BTN_PAIR), now)) {
     case 1: out_action(KM_ACT_PAIR); break;
     case 2: out_action(KM_ACT_FORGET); break;
     default: break;
     }
-    switch (button_poll(&btn_pc, now)) {
+    switch (button_poll(&btn_pc, !gpio_get(PIN_BTN_PC), now)) {
     case 1: km_core_toggle(); break;
     case 2: km_core_set_game(!km_core_game()); break;
     default: break;
     }
 }
+#endif
 
 // LED patterns: solid = active PC, both blinking = pairing, fast blink = pair failed,
 // active LED breathing off briefly every second = game mode, other LED dim-blink = locked.
@@ -416,8 +502,7 @@ static void led_task(uint32_t now) {
             if (pc == KM_PC1) on2 = blip; else on1 = blip;
         }
     }
-    gpio_put(PIN_LED_PC1, on1);
-    gpio_put(PIN_LED_PC2, on2);
+    leds_show(on1, on2);
 }
 
 static void vbus_task(void) {
@@ -496,14 +581,21 @@ int main(void) {
     // PIO-USB needs the system clock to be a multiple of 12 MHz
     set_sys_clock_khz(120000, true);
 
+#if KM_BOARD_ZERO
+    km_rgb_init(PIN_RGB);
+    leds_show(true, false);
+#else
     gpio_out(PIN_LED_PC1, 1);
     gpio_out(PIN_LED_PC2, 0);
+#endif
     gpio_out(PIN_ESP_EN, 1);
     gpio_out(PIN_ESP_IO0, 1);
     gpio_out(PIN_VBUS_EN, 1);
     gpio_in_pullup(PIN_VBUS_FLT);
+#if !KM_BOARD_ZERO
     gpio_in_pullup(PIN_BTN_PAIR);
     gpio_in_pullup(PIN_BTN_PC);
+#endif
 
     uart_init(UART_ESP, KM_LINK_BAUD);
     gpio_set_function(PIN_ESP_TX, GPIO_FUNC_UART);
@@ -517,6 +609,9 @@ int main(void) {
     queue_init(&q_release, sizeof(uint8_t), 4);
 
     km_usb_init();
+#if KM_BOARD_ZERO
+    flash_safe_execute_core_init(); // core 0 agrees to be parked while core 1 reads the BOOT button
+#endif
     multicore_reset_core1();
     multicore_launch_core1(core1_main);
 

@@ -34,6 +34,7 @@ snap-fit shell.
 | ⚠️ | Gerbers, BOM and pick-and-place not exported yet |
 | ✅ | U7 is an AP2112K-3.3 (600 mA, 250 mV dropout) for headroom on a sagging USB port |
 | ⚠️ | Shell snap bead (0.4 mm) needs a test print |
+| ⚠️ | Breadboard build (two RP2040-Zero, one ESP32-C3-Zero, BLE only) written but not compiled or tried |
 
 ## Notes for ordering
 

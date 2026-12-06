@@ -19,6 +19,14 @@ cmake -S rp2040-b -B build-b && cmake --build build-b   # -> build-b/edge_km_b.u
 make -C tests                                           # host tests
 ```
 
+Breadboard with Waveshare RP2040-Zero boards: add `-DKM_BOARD=zero` (sets
+`PICO_BOARD=waveshare_rp2040_zero` and the pin map below). Use separate build folders:
+
+```bash
+cmake -S rp2040-a -B build-a-zero -DKM_BOARD=zero && cmake --build build-a-zero
+cmake -S rp2040-b -B build-b-zero -DKM_BOARD=zero && cmake --build build-b-zero
+```
+
 ## Pins
 
 | RP2040-A | Use | RP2040-B | Use |
@@ -30,6 +38,23 @@ make -C tests                                           # host tests
 | GP16/17, GP18/19 | USB-A port 1, port 2 (D+/D−) | | |
 | GP20 / GP21 | ESP32 EN / IO0 | | |
 | GP26 / GP27 | USB-A power enable / fault flag | | |
+
+### RP2040-Zero pins (`KM_BOARD=zero`)
+
+Only pins on the two long sides are used, so the short-edge pads (GP9 to GP13) need no header.
+
+| RP2040-A | Use | RP2040-B | Use |
+|---|---|---|---|
+| GP0 / GP1 | UART0 TX / RX to ESP32-C3 | GP0 / GP1 | UART0 TX / RX to A |
+| GP4 / GP5 | UART1 TX / RX to B | GP16 | on-board RGB LED: blue = PC 2 connected |
+| GP14/15, GP26/27 | USB-A port 1, port 2 (D+/D−) | | |
+| GP16 | on-board RGB LED: yellow = PC 1, blue = PC 2, both while pairing | | |
+| BOOT button | tap: switch PC, hold 2 s: pair, hold 8 s: forget all | | |
+| GP2 / GP3, GP28 / GP29 | VBUS enable / fault, ESP EN / IO0: leave unconnected | | |
+
+The LED is bit-banged (PIO belongs to PIO-USB) and the BOOT button is read through the QSPI chip
+select, so each briefly turns interrupts off: about 30 µs per LED colour change and a few µs per
+button poll (every 20 ms). Check on the first build that USB-A devices don't drop.
 
 ## Known unknowns
 

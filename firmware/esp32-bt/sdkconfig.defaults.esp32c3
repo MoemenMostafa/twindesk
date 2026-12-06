@@ -1,0 +1,22 @@
+# Waveshare ESP32-C3-Zero breadboard build. ESP-IDF reads this file automatically after
+# sdkconfig.defaults when the target is esp32c3:
+#   idf.py -B build-c3 -D SDKCONFIG=sdkconfig.c3 set-target esp32c3
+#   idf.py -B build-c3 -D SDKCONFIG=sdkconfig.c3 build flash monitor
+# The ESP32 Classic / dual-mode lines in sdkconfig.defaults don't exist on the C3 and are ignored.
+
+CONFIG_KM_TARGET_C3ZERO=y
+
+# BLE only (the C3 has no Classic Bluetooth). Bluedroid with the legacy (4.2) GAP API we use.
+CONFIG_BT_ENABLED=y
+CONFIG_BT_BLUEDROID_ENABLED=y
+CONFIG_BT_BLE_ENABLED=y
+CONFIG_BT_BLE_42_FEATURES_SUPPORTED=y
+# CONFIG_BT_BLE_50_FEATURES_SUPPORTED is not set
+CONFIG_BT_GATTC_ENABLE=y
+CONFIG_BT_BLE_SMP_ENABLE=y
+CONFIG_BT_BLE_ESTAB_LINK_CONN_TOUT=8
+
+# Console and logs on the C3's own USB-C port; UART0 (GPIO21/GPIO20) is the link to RP2040-A
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+CONFIG_BOOTLOADER_LOG_LEVEL_INFO=y
+CONFIG_LOG_DEFAULT_LEVEL_INFO=y

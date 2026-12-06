@@ -9,7 +9,9 @@
 #include "esp_bt_main.h"
 #include "esp_check.h"
 #include "esp_gap_ble_api.h"
+#if CONFIG_BT_CLASSIC_ENABLED
 #include "esp_gap_bt_api.h"
+#endif
 #include "esp_gatt_defs.h"
 #include "esp_hidh.h"
 #include "esp_log.h"
@@ -25,9 +27,11 @@ static const char *TAG = "bt_gap";
 static bt_scan_result_t s_cand[MAX_CANDIDATES];
 static int s_ncand;
 static portMUX_TYPE s_cand_mux = portMUX_INITIALIZER_UNLOCKED;
+#if CONFIG_BT_CLASSIC_ENABLED
 static SemaphoreHandle_t s_bt_done;   // Classic discovery stopped
-static SemaphoreHandle_t s_ble_done;  // BLE scan step finished (param set / start failed / complete)
 static volatile bool s_bt_discovering;
+#endif
+static SemaphoreHandle_t s_ble_done;  // BLE scan step finished (param set / start failed / complete)
 
 static void add_candidate(const uint8_t bda[6], uint8_t transport, uint8_t addr_type, int rssi) {
     portENTER_CRITICAL(&s_cand_mux);
@@ -51,6 +55,8 @@ static void add_candidate(const uint8_t bda[6], uint8_t transport, uint8_t addr_
 }
 
 // ---------------------------------------------------------------- Classic GAP
+// Only on chips with Classic Bluetooth (ESP32). The ESP32-C3 build is BLE only.
+#if CONFIG_BT_CLASSIC_ENABLED
 
 static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
     switch (event) {
@@ -106,6 +112,8 @@ static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
         break;
     }
 }
+
+#endif // CONFIG_BT_CLASSIC_ENABLED
 
 // ---------------------------------------------------------------- BLE GAP
 
@@ -170,10 +178,13 @@ static void ble_gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *par
 // ---------------------------------------------------------------- init
 
 esp_err_t bt_gap_init(void) {
+#if CONFIG_BT_CLASSIC_ENABLED
     s_bt_done = xSemaphoreCreateBinary();
+#endif
     s_ble_done = xSemaphoreCreateBinary();
 
     esp_bt_controller_config_t bt_cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+#if CONFIG_BT_CLASSIC_ENABLED
     // VERIFY: field names of esp_bt_controller_config_t for the original ESP32 (mode,
     // bt_max_acl_conn). They mirror CONFIG_BTDM_CTRL_MODE_BTDM / CONFIG_BTDM_CTRL_BR_EDR_MAX_ACL_CONN
     // from sdkconfig.defaults already, so these two lines can be dropped if they don't compile.
@@ -181,12 +192,17 @@ esp_err_t bt_gap_init(void) {
     bt_cfg.bt_max_acl_conn = CONFIG_BTDM_CTRL_BR_EDR_MAX_ACL_CONN;
     ESP_RETURN_ON_ERROR(esp_bt_controller_init(&bt_cfg), TAG, "controller init");
     ESP_RETURN_ON_ERROR(esp_bt_controller_enable(ESP_BT_MODE_BTDM), TAG, "controller enable");
+#else // BLE-only chip (ESP32-C3)
+    ESP_RETURN_ON_ERROR(esp_bt_controller_init(&bt_cfg), TAG, "controller init");
+    ESP_RETURN_ON_ERROR(esp_bt_controller_enable(ESP_BT_MODE_BLE), TAG, "controller enable");
+#endif
     // VERIFY: v5.2 also offers esp_bluedroid_init_with_cfg(); plain esp_bluedroid_init() still works.
     ESP_RETURN_ON_ERROR(esp_bluedroid_init(), TAG, "bluedroid init");
     ESP_RETURN_ON_ERROR(esp_bluedroid_enable(), TAG, "bluedroid enable");
 
     // VERIFY: esp_bt_dev_set_device_name() is deprecated from v5.2 (esp_bt_gap_set_device_name /
     // esp_ble_gap_set_device_name); deprecated only warns.
+#if CONFIG_BT_CLASSIC_ENABLED
     esp_bt_dev_set_device_name("Edge KM Switch");
 
     // Classic: Just Works SSP, legacy PIN 0000, connectable (bonded keyboards reconnect to us) but
@@ -199,6 +215,9 @@ esp_err_t bt_gap_init(void) {
     esp_bt_pin_code_t pin = {'0', '0', '0', '0'};
     esp_bt_gap_set_pin(ESP_BT_PIN_TYPE_VARIABLE, 0, pin); // variable: we answer ESP_BT_GAP_PIN_REQ_EVT
     ESP_RETURN_ON_ERROR(esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_NON_DISCOVERABLE), TAG, "scan mode");
+#else
+    esp_ble_gap_set_device_name("Edge KM Switch");
+#endif
 
     // BLE: bonding with Secure Connections, no IO (Just Works), distribute enc + id keys.
     ESP_RETURN_ON_ERROR(esp_ble_gap_register_callback(ble_gap_cb), TAG, "ble gap cb");
@@ -221,9 +240,12 @@ bool bt_gap_scan_best(uint32_t seconds, bt_scan_skip_fn skip, bt_scan_result_t *
     portENTER_CRITICAL(&s_cand_mux);
     s_ncand = 0;
     portEXIT_CRITICAL(&s_cand_mux);
+#if CONFIG_BT_CLASSIC_ENABLED
     xSemaphoreTake(s_bt_done, 0);
+#endif
     xSemaphoreTake(s_ble_done, 0);
 
+#if CONFIG_BT_CLASSIC_ENABLED
     uint32_t bt_s = seconds / 2, ble_s = seconds - bt_s;
 
     // Classic inquiry first (inquiry length unit = 1.28 s), then BLE, like esp_hid_gap.c.
@@ -238,6 +260,9 @@ bool bt_gap_scan_best(uint32_t seconds, bt_scan_skip_fn skip, bt_scan_result_t *
         }
     }
     s_bt_discovering = false;
+#else
+    uint32_t ble_s = seconds; // BLE only: the whole scan time goes to BLE
+#endif
 
     esp_ble_scan_params_t sp = {
         .scan_type = BLE_SCAN_TYPE_ACTIVE,
@@ -276,17 +301,22 @@ void bt_gap_remove_bond(const uint8_t bda[6], uint8_t transport) {
     uint8_t a[6];
     memcpy(a, bda, 6);
     if (transport == ESP_HID_TRANSPORT_BLE) esp_ble_remove_bond_device(a);
+#if CONFIG_BT_CLASSIC_ENABLED
     else esp_bt_gap_remove_bond_device(a);
+#endif
 }
 
 void bt_gap_remove_all_bonds(void) {
-    int n = esp_bt_gap_get_bond_device_num();
+    int n;
+#if CONFIG_BT_CLASSIC_ENABLED
+    n = esp_bt_gap_get_bond_device_num();
     if (n > 0) {
         esp_bd_addr_t *list = malloc(sizeof(esp_bd_addr_t) * n);
         if (list && esp_bt_gap_get_bond_device_list(&n, list) == ESP_OK)
             for (int i = 0; i < n; i++) esp_bt_gap_remove_bond_device(list[i]);
         free(list);
     }
+#endif
     n = esp_ble_get_bond_device_num();
     if (n > 0) {
         esp_ble_bond_dev_t *list = malloc(sizeof(esp_ble_bond_dev_t) * n);

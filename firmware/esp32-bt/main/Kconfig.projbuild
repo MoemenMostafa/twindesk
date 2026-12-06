@@ -2,25 +2,36 @@ menu "Edge KM switch (ESP32)"
 
     choice KM_TARGET
         prompt "Target hardware"
+        default KM_TARGET_C3ZERO if IDF_TARGET_ESP32C3
         default KM_TARGET_BOARD
         help
             Selects the UART used for the link to RP2040-A.
 
         config KM_TARGET_BOARD
             bool "Custom PCB: link on UART0 (TX GPIO1, RX GPIO3), console off"
+            depends on IDF_TARGET_ESP32
             help
                 RP2040-A also uses this UART to flash the ESP32 ROM bootloader.
                 Requires CONFIG_ESP_CONSOLE_NONE=y and log level None (see sdkconfig.defaults).
 
         config KM_TARGET_BREADBOARD
             bool "ESP32 DevKitC breadboard: link on UART2 (TX GPIO17, RX GPIO16)"
+            depends on IDF_TARGET_ESP32
             help
                 The console stays on UART0 / the DevKit USB port with normal logging.
                 Use sdkconfig.defaults.breadboard (see README.md).
+
+        config KM_TARGET_C3ZERO
+            bool "Waveshare ESP32-C3-Zero breadboard: link on UART0 (TX GPIO21, RX GPIO20), BLE only"
+            depends on IDF_TARGET_ESP32C3
+            help
+                The ESP32-C3 has no Classic Bluetooth, so only BLE keyboards and mice pair.
+                Console and logs go to the C3's native USB port (USB Serial/JTAG).
+                Applied automatically by sdkconfig.defaults.esp32c3 after `idf.py set-target esp32c3`.
     endchoice
 
     config KM_PAIR_SCAN_SECONDS
-        int "Pairing scan time (seconds, split between Classic inquiry and BLE scan)"
+        int "Pairing scan time (seconds; split between Classic inquiry and BLE scan where Classic exists)"
         range 4 30
         default 10
 

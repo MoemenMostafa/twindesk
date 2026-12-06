@@ -1,7 +1,15 @@
 cmake_minimum_required(VERSION 3.13)
 
 # Needs PICO_SDK_PATH (SDK 2.x) and PICO_PIO_USB_PATH (https://github.com/sekigon-gonnoc/Pico-PIO-USB)
-set(PICO_BOARD pico CACHE STRING "")
+# KM_BOARD: pico = PCB rev A / Raspberry Pi Pico breadboard, zero = Waveshare RP2040-Zero breadboard
+set(KM_BOARD pico CACHE STRING "pico or zero")
+if(KM_BOARD STREQUAL "zero")
+  set(PICO_BOARD waveshare_rp2040_zero CACHE STRING "" FORCE)
+  set(KM_BOARD_ZERO 1)
+else()
+  set(PICO_BOARD pico CACHE STRING "")
+  set(KM_BOARD_ZERO 0)
+endif()
 include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
 project(edge_km_a C CXX ASM)
 set(CMAKE_C_STANDARD 11)
@@ -19,12 +27,13 @@ add_executable(edge_km_a
   ${FW}/common/km_proto.c
   ${FW}/common/hid_parser.c
   ${FW}/rp2040-common/km_usb.c
+  ${FW}/rp2040-common/km_rgb.c
   # TinyUSB's PIO-USB host driver
   ${PICO_TINYUSB_PATH}/src/portable/raspberrypi/pio_usb/hcd_pio_usb.c
 )
 target_include_directories(edge_km_a PRIVATE src ${FW}/common ${FW}/rp2040-common)
-target_compile_definitions(edge_km_a PRIVATE PIO_USB_USE_TINYUSB KM_USB_PRODUCT="Edge KM Switch (PC 1)")
+target_compile_definitions(edge_km_a PRIVATE PIO_USB_USE_TINYUSB KM_USB_PRODUCT="Edge KM Switch (PC 1)" KM_BOARD_ZERO=${KM_BOARD_ZERO})
 target_link_libraries(edge_km_a PRIVATE
-  pico_stdlib pico_multicore pico_unique_id hardware_uart
+  pico_stdlib pico_multicore pico_unique_id pico_flash hardware_uart
   pico_pio_usb tinyusb_device tinyusb_host tinyusb_board)
 pico_add_extra_outputs(edge_km_a)

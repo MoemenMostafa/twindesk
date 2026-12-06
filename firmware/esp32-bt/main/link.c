@@ -13,6 +13,14 @@ static const char *TAG = "link";
 #define LINK_UART   UART_NUM_2
 #define LINK_TX_PIN 17
 #define LINK_RX_PIN 16
+#elif CONFIG_KM_TARGET_C3ZERO
+// The pins marked TX / RX on the board. Console is on the native USB port, so UART0 is free.
+#define LINK_UART   UART_NUM_0
+#define LINK_TX_PIN 21
+#define LINK_RX_PIN 20
+#if CONFIG_ESP_CONSOLE_UART
+#error "KM_TARGET_C3ZERO uses UART0 for the link: set CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y (sdkconfig.defaults.esp32c3)"
+#endif
 #else // CONFIG_KM_TARGET_BOARD
 #define LINK_UART   UART_NUM_0
 #define LINK_TX_PIN 1
