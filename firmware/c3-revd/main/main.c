@@ -43,6 +43,15 @@ static void on_leds(int host, uint8_t leds) {
     link_send(KM_T_PC_LEDS, p, sizeof(p));
 }
 
+static void on_setup(int host, const char *line) {
+    uint8_t p[50];
+    size_t n = strlen(line);
+    if (n > sizeof(p) - 1) n = sizeof(p) - 1;
+    p[0] = (uint8_t)host;
+    memcpy(&p[1], line, n);
+    link_send(KM_T_PC_SETUP, p, (uint8_t)(n + 1));
+}
+
 static void on_frame(const km_frame_t *f) {
     const uint8_t *p = f->payload;
     switch (f->type) {
@@ -76,6 +85,7 @@ static void on_frame(const km_frame_t *f) {
         case 'p': hogp_list_bonds(); break;
         case 'd': if (f->len >= 2) hogp_forget(p[1]); break;
         case 'f': hogp_forget_all(); break;
+        case 'D': if (f->len >= 2) hogp_smooth(p[1]); break;
         default: break;
         }
         break;
@@ -89,7 +99,19 @@ static void rx_task(void *arg) {
     km_decoder_init(&dec);
     uint8_t buf[128];
     for (;;) {
-        int n = uart_read_bytes(LINK_UART, buf, sizeof(buf), pdMS_TO_TICKS(20));
+        // Wait for the first byte only, then take what else has arrived. Asking for a full buffer
+        // made uart_read_bytes wait for 128 bytes (its timeout restarts with every byte), so
+        // positions sent every 10 ms arrived 10 at a time, up to 100 ms late.
+        int n = uart_read_bytes(LINK_UART, buf, 1, pdMS_TO_TICKS(20));
+        if (n == 1) {
+            size_t more = 0;
+            uart_get_buffered_data_len(LINK_UART, &more);
+            if (more > sizeof(buf) - 1) more = sizeof(buf) - 1;
+            if (more) {
+                int m = uart_read_bytes(LINK_UART, buf + 1, more, 0);
+                if (m > 0) n += m;
+            }
+        }
         for (int i = 0; i < n; i++) {
             if (km_decoder_push(&dec, buf[i])) {
                 s_frames++;
@@ -158,6 +180,7 @@ void app_main(void) {
     ESP_ERROR_CHECK(esp_bluedroid_enable());
     ESP_ERROR_CHECK(esp_ble_gap_register_callback(gap_cb));
     ESP_ERROR_CHECK(hogp_init(on_leds));
+    hogp_set_setup_cb(on_setup);
 
     xTaskCreate(rx_task, "link_rx", 4096, NULL, 6, NULL);
     xTaskCreate(status_task, "pc_status", 3072, NULL, 4, NULL);

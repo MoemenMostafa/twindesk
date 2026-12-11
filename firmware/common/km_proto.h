@@ -50,6 +50,7 @@ typedef enum {
     KM_T_PC_CMD     = 0x13, // cmd char, arg                           (1..2) ESP32 -> C3: s status, p list, d forget n, f forget all
     KM_T_PC_STATUS  = 0x32, // ready bits (bit0 PC 1, bit1 PC 2)       (1)    C3 -> ESP32, on change and every second
     KM_T_PC_LEDS    = 0x33, // pc, led bits (KM_LED_*)                 (2)    C3 -> ESP32
+    KM_T_PC_SETUP   = 0x34, // pc, text line from the setup page      (2..)  C3 -> ESP32 (km_glue_setup)
 } km_type_t;
 
 typedef enum {

@@ -199,6 +199,18 @@ void km_core_set_game(bool on) {
     if (s.out.on_action) s.out.on_action(on ? KM_ACT_GAME_ON : KM_ACT_GAME_OFF);
 }
 
+void km_core_set_screen(uint8_t pc, uint16_t w, uint16_t h) {
+    if (pc > 1 || w < 2 || h < 2) return;
+    s.lay.w[pc] = w;
+    s.lay.h[pc] = h;
+    if (pc == s.active) {
+        if (s.x > w - 1) s.x = w - 1;
+        if (s.y > h - 1) s.y = h - 1;
+    }
+}
+
+void km_core_set_side(int8_t pc2_side) { s.lay.pc2_side = pc2_side < 0 ? -1 : +1; }
+
 static void hotkeys(uint8_t old_mods, const uint8_t old_keys[6], uint8_t mods, const uint8_t keys[6], uint32_t now) {
     bool rctrl = mods & MOD_RCTRL, was = old_mods & MOD_RCTRL;
     bool other = (mods & (uint8_t)~MOD_RCTRL) != 0;

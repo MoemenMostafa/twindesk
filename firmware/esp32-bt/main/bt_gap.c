@@ -80,6 +80,9 @@ static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
             ESP_LOGI(TAG, "BT peripheral " ESP_BD_ADDR_STR " cod 0x%06" PRIx32 " rssi %d",
                      ESP_BD_ADDR_HEX(param->disc_res.bda), cod, rssi);
             add_candidate(param->disc_res.bda, ESP_HID_TRANSPORT_BT, 0, rssi);
+        } else {
+            ESP_LOGI(TAG, "BT other " ESP_BD_ADDR_STR " cod 0x%06" PRIx32 "%s rssi %d (not a keyboard/mouse)",
+                     ESP_BD_ADDR_HEX(param->disc_res.bda), cod, have_cod ? "" : " (none)", rssi);
         }
         break;
     }
@@ -154,7 +157,13 @@ static void ble_gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *par
         break;
     case ESP_GAP_BLE_SCAN_RESULT_EVT:
         if (param->scan_rst.search_evt == ESP_GAP_SEARCH_INQ_RES_EVT) {
-            if (ble_is_hid(param)) {
+            uint8_t nlen = 0;
+            uint8_t *name = esp_ble_resolve_adv_data(param->scan_rst.ble_adv, ESP_BLE_AD_TYPE_NAME_CMPL, &nlen);
+            if (!name) name = esp_ble_resolve_adv_data(param->scan_rst.ble_adv, ESP_BLE_AD_TYPE_NAME_SHORT, &nlen);
+            // Never pair our own PC side (rev D's ESP32-C3 advertises "Edge KM A" / "Edge KM B" as a HID
+            // keyboard; seen: a BLE-only scan picked it while a PC was away).
+            bool own = name && nlen >= 7 && memcmp(name, "Edge KM", 7) == 0;
+            if (ble_is_hid(param) && !own) {
                 ESP_LOGI(TAG, "BLE HID " ESP_BD_ADDR_STR " type %d rssi %d", ESP_BD_ADDR_HEX(param->scan_rst.bda),
                          param->scan_rst.ble_addr_type, param->scan_rst.rssi);
                 add_candidate(param->scan_rst.bda, ESP_HID_TRANSPORT_BLE, param->scan_rst.ble_addr_type,
@@ -244,6 +253,11 @@ esp_err_t bt_gap_init(void) {
 
 // ---------------------------------------------------------------- scan
 
+// Set before a pairing scan to take only a BLE device (a dual-mode mouse's LE side reports more
+// evenly than its Classic side). Cleared after one scan.
+volatile bool bt_gap_ble_only;
+volatile bool bt_gap_classic_only;  // the same for Classic (a dual-mode mouse on its BT 3.0 channel)
+
 bool bt_gap_scan_best(uint32_t seconds, bt_scan_skip_fn skip, bt_scan_result_t *best) {
     portENTER_CRITICAL(&s_cand_mux);
     s_ncand = 0;
@@ -298,12 +312,17 @@ bool bt_gap_scan_best(uint32_t seconds, bt_scan_skip_fn skip, bt_scan_result_t *
     portEXIT_CRITICAL(&s_cand_mux);
     for (int i = 0; i < n; i++) {
         if (skip && skip(cand[i].bda)) continue;
+        if (bt_gap_ble_only && cand[i].transport != ESP_HID_TRANSPORT_BLE) continue;
+        if (bt_gap_classic_only && cand[i].transport != ESP_HID_TRANSPORT_BT) continue;
         if (!found || cand[i].rssi > best->rssi) {
             *best = cand[i];
             found = true;
         }
     }
-    ESP_LOGI(TAG, "scan: %d candidates, %s", n, found ? "picked one" : "none usable");
+    ESP_LOGI(TAG, "scan: %d candidates, %s%s", n, found ? "picked one" : "none usable",
+             bt_gap_ble_only ? " (BLE only)" : bt_gap_classic_only ? " (Classic only)" : "");
+    bt_gap_ble_only = false;
+    bt_gap_classic_only = false;
     return found;
 }
 

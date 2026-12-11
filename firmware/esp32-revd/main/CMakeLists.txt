@@ -6,7 +6,7 @@ else()
     set(pc_src "hogp.c")
 endif()
 idf_component_register(
-    SRCS "main.c" "${pc_src}" "km_glue.c"
+    SRCS "main.c" "${pc_src}" "km_glue.c" "ptr_curves.c"
          "../../esp32-bt/main/bt_gap.c" "../../esp32-bt/main/bt_hid.c" "../../esp32-bt/main/devices.c"
          "../../common/hid_parser.c" "../../common/km_proto.c"
          "../../rp2040-a/src/km_core.c"

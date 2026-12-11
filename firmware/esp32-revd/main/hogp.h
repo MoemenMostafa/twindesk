@@ -9,7 +9,11 @@
 
 typedef void (*hogp_leds_cb_t)(int host, uint8_t leds);
 
-esp_err_t hogp_init(hogp_leds_cb_t leds_cb);           // after esp_bluedroid_enable()
+typedef void (*hogp_setup_cb_t)(int host, const char *line);  // a line from the setup page
+
+esp_err_t hogp_init(hogp_leds_cb_t leds_cb);
+void hogp_set_setup_cb(hogp_setup_cb_t cb);            // C3 only: setup service writes
+void hogp_smooth(int ms);                              // pointer smoothing delay, 0 = off           // after esp_bluedroid_enable()
 void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p);  // call from the GAP callback
 
 bool hogp_ready(int host);                             // connected and encrypted

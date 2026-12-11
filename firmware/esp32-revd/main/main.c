@@ -6,12 +6,14 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "esp_bt.h"
 #include "esp_bt_main.h"
 #include "esp_gap_bt_api.h"
+#include "esp_hidh.h"
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
@@ -33,8 +35,99 @@ static const char *TAG = "main";
 
 static void ms(int n) { vTaskDelay(pdMS_TO_TICKS(n)); }
 
+#if CONFIG_KM_PCS_VIA_C3
+// Needs firmware/patches/esp-idf-5.5.6-peer-conn-params-hook.patch applied to ESP-IDF (without it this
+// is never called and the stack applies whatever a device asks). Every BLE link on this chip is a
+// keyboard or mouse. The iClever mouse asks for 48 skippable events and uses them while moving
+// (reports 16-60 ms apart); refused, it disconnects after ~7 tries. So tell it yes but apply
+// 7.5-11.25 ms with no skipping.
+static volatile uint32_t s_rewritten;
+uint8_t l2cble_peer_conn_params_hook(uint8_t *bda, uint16_t *min_int, uint16_t *max_int, uint16_t *latency,
+                                     uint16_t *timeout) {
+    if (*latency > 0 || *min_int > 9 || *max_int > 9) {
+        if (++s_rewritten <= 5 || s_rewritten % 50 == 0)
+            ESP_LOGI("main", "input %02x:%02x:%02x:%02x:%02x:%02x asked for %.2f ms with %u skippable: applying 7.5-11.25 ms, none (%lu so far)",
+                     bda[0], bda[1], bda[2], bda[3], bda[4], bda[5], *min_int * 1.25f, *latency,
+                     (unsigned long)s_rewritten);
+        *min_int = 6;
+        *max_int = 9;
+        *latency = 0;
+        if (*timeout < 100) *timeout = 300;
+    }
+    return 1;
+}
+#endif
+
 // bt_gap.c owns the BLE GAP callback; it passes every event here first.
-void bt_gap_ble_hook(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) { hogp_gap_event(e, p); }
+void bt_gap_ble_hook(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
+#if CONFIG_KM_PCS_VIA_C3
+    static esp_bd_addr_t who;
+    static int asks;
+    // Only the keyboard/mouse use this radio now. A BLE mouse picks its own link (the iClever asks
+    // for 8.75 ms with 48 skippable check-ins and uses them while moving: reports came 16-60 ms apart,
+    // felt as stutter). The stack always accepts its request, so put 7.5-11.25 ms, no skipping, back
+    // each time it changes it, up to 6 times per link (a device that keeps asking wins in the end).
+    if (e == ESP_GAP_BLE_UPDATE_CONN_PARAMS_EVT) {
+        const uint8_t *b = p->update_conn_params.bda;
+        ESP_LOGI("main", "input %02x:%02x:%02x:%02x:%02x:%02x: interval %.2f ms, latency %d, timeout %d ms",
+                 b[0], b[1], b[2], b[3], b[4], b[5], p->update_conn_params.conn_int * 1.25f,
+                 p->update_conn_params.latency, p->update_conn_params.timeout * 10);
+        if (memcmp(who, b, 6)) {
+            memcpy(who, b, 6);
+            asks = 0;
+        }
+        bool slow = p->update_conn_params.conn_int > 9 || p->update_conn_params.latency > 0;
+        if (slow && asks < 6) {
+            asks++;
+            esp_ble_conn_update_params_t cp = {.min_int = 6, .max_int = 9, .latency = 0, .timeout = 300};
+            memcpy(cp.bda, b, 6);
+            esp_ble_gap_update_conn_params(&cp);
+            ESP_LOGI("main", "  asked for 7.5-11.25 ms, no skipping (%d of 6)", asks);
+        }
+    } else if (e == ESP_GAP_BLE_AUTH_CMPL_EVT) {
+        memset(who, 0, sizeof(who));  // a new link: start counting again
+    }
+#endif
+    hogp_gap_event(e, p);
+}
+
+#if CONFIG_KM_PCS_VIA_C3
+// Bluedroid internal (stack/btm/btm_acl.c); ESP-IDF has no public API to forbid sniff on one link.
+extern uint8_t BTM_SetLinkPolicy(uint8_t *remote_bda, uint16_t *settings);
+#define HCI_ENABLE_MASTER_SLAVE_SWITCH 0x0001
+// Also Bluedroid internal: HCI QoS Setup. With a latency of 2.5 ms the controller polls the mouse at
+// least that often, so a report waits at most 2.5 ms for its turn instead of the default poll interval.
+typedef struct {
+    uint8_t qos_flags, service_type;
+    uint32_t token_rate, token_bucket_size, peak_bandwidth, latency, delay_variation;
+} flow_spec_t;  // FLOW_SPEC (stack/bt_types.h)
+typedef struct {
+    flow_spec_t flow;
+    uint16_t handle;
+    uint8_t status;
+    uint8_t rem_bda[6];
+} qos_cmpl_t;  // tBTM_QOS_SETUP_CMPL
+extern uint8_t BTM_SetQoS(uint8_t *bd, flow_spec_t *flow, void (*cb)(void *));
+static void qos_done(void *p) {
+    const qos_cmpl_t *q = p;
+    ESP_LOGI("main", "mouse QoS: status %d, latency %lu us", q->status, (unsigned long)q->flow.latency);
+}
+
+// A Classic mouse went into sniff mode (8.75 ms) and its reports reached us unevenly: 25 % more
+// than 15 ms apart, felt as stutter on Linux (and lag on the Mac, which smooths it). Keep a Classic
+// device without keyboard LEDs (a mouse) out of sniff; keyboards keep it for their battery.
+void bt_hid_open_hook(const uint8_t bda[6], uint8_t transport, bool kbd_leds) {
+    if (transport != ESP_HID_TRANSPORT_BT || kbd_leds) return;
+    uint16_t policy = HCI_ENABLE_MASTER_SLAVE_SWITCH;
+    uint8_t b[6];
+    memcpy(b, bda, 6);
+    uint8_t st = BTM_SetLinkPolicy(b, &policy);
+    ESP_LOGI("main", "mouse %02x:%02x:%02x:%02x:%02x:%02x: sniff mode off (%d)", b[0], b[1], b[2], b[3], b[4], b[5], st);
+    flow_spec_t f = {.service_type = 2 /* guaranteed */, .token_rate = 1000, .peak_bandwidth = 0,
+                     .latency = 2500, .delay_variation = 0xFFFFFFFF};
+    ESP_LOGI("main", "mouse QoS: asking for 2.5 ms polling (%d)", BTM_SetQoS(b, &f, qos_done));
+}
+#endif
 
 static void select_host(int h) {
     km_glue_lock();
@@ -105,7 +198,7 @@ static void rate_test(int period) {
 static void help(void) {
     printf("\nEdge KM rev D. Active PC: %d, %d keyboard/mouse stored\n"
            "  1 / 2   switch to PC 1 / PC 2 (BOOT: short press toggles, hold 2 s pairs)\n"
-           "  P       pair a keyboard/mouse (put it in pairing mode first)\n"
+           "  P       pair a keyboard/mouse (put it in pairing mode first)   B / C  same, BLE / Classic side only\n"
            "  F       forget all keyboards/mice\n"
            "  t       type 'hello edge km'\n"
            "  c       absolute circle      x  sweep to the right edge\n"
@@ -113,7 +206,15 @@ static void help(void) {
            "  v       volume up (media key)\n"
            "  q / Q   rate test at 10 ms / 7.5 ms -> 8 ms\n"
            "  s       status               f  forget all PCs (then re-pair)\n"
-           "  p       list paired PCs      d<n> forget paired PC n\n",
+           "  p       list paired PCs      d<n> forget paired PC n\n"
+           "  X<n>    forget keyboard/mouse slot n\n"
+           "  Per PC (n = 1 or 2, default the active PC; kept across restarts):\n"
+           "  m       show the setup       + / -  speed of the active PC's profile\n"
+           "  o<n> <linux|mac|macp|win|simple>  OS profile (o alone: next one)\n"
+           "  S<n> <v>  exact speed: linux -1..1, mac = `defaults read -g com.apple.mouse.scaling`\n"
+           "  L<n> <w>x<h>  screen (whole desktop, logical px / Mac points)   L< / L>  PC 2 left / right\n"
+           "  W<n>    wheel in the relative / absolute report   a / z  simple curve acceleration\n"
+           "  D<ms>   pointer smoothing on the C3 (20 = default, 0 = off; until it restarts)\n",
            s_active + 1, devices_count());
 }
 
@@ -124,6 +225,8 @@ static void console_task(void *arg) {
         uint8_t c;
         if (uart_read_bytes(UART_NUM_0, &c, 1, pdMS_TO_TICKS(50)) != 1) continue;
         switch (c) {
+        case 'C': bt_gap_classic_only = true; bt_hid_request_pair(); printf("pairing a Classic keyboard/mouse only: scanning %d s\n", CONFIG_KM_PAIR_SCAN_SECONDS); break;
+        case 'B': bt_gap_ble_only = true; bt_hid_request_pair(); printf("pairing a BLE keyboard/mouse only: scanning %d s\n", CONFIG_KM_PAIR_SCAN_SECONDS); break;
         case 'P': bt_hid_request_pair(); printf("pairing: scanning %d s\n", CONFIG_KM_PAIR_SCAN_SECONDS); break;
         case 'F': bt_hid_request_forget(); break;
         case '1': select_host(0); break;
@@ -137,6 +240,31 @@ static void console_task(void *arg) {
         case 'q': rate_test(10); break;
         case 'Q': rate_test(8); break;
         case 's': hogp_status(); break;
+        case 'm': case '+': case '-': case 'a': case 'z': {
+            char l[2] = {(char)c, 0};
+            km_glue_cmd(l);
+            break;
+        }
+        case 'o': case 'S': case 'L': case 'W': case 'D': {  // the rest of the line is the argument
+            char l[40] = {(char)c};
+            int n = 1;
+            uint8_t ch;
+            while (n < (int)sizeof(l) - 1 && uart_read_bytes(UART_NUM_0, &ch, 1, pdMS_TO_TICKS(400)) == 1 && ch != '\n' && ch != '\r')
+                l[n++] = (char)ch;
+            l[n] = 0;
+            km_glue_cmd(l);
+            break;
+        }
+        case 'X': {  // X<n>: forget keyboard/mouse slot n
+            uint8_t n;
+            dev_rec_t d;
+            if (uart_read_bytes(UART_NUM_0, &n, 1, pdMS_TO_TICKS(3000)) == 1 && n >= '0' && n <= '9' && devices_get(n - '0', &d)) {
+                bt_gap_remove_bond(d.bda, d.transport);
+                devices_remove(n - '0');
+                printf("forgot keyboard/mouse slot %c\n", n);
+            }
+            break;
+        }
         case 'f': hogp_forget_all(); break;
         case 'p': hogp_list_bonds(); break;
         case 'd': {  // d<n>: forget bond n from the 'p' list

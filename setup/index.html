@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Edge KM setup</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; color: #222; }
+  h1 { font-size: 1.4rem; margin-bottom: .2rem; }
+  fieldset { border: 1px solid #ccc; border-radius: 6px; margin: 1rem 0; padding: .6rem 1rem; }
+  legend { font-weight: 600; }
+  button { font: inherit; padding: .4rem 1rem; border-radius: 6px; border: 1px solid #888; background: #f4f4f4; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  #log { background: #f7f7f7; border-radius: 6px; padding: .6rem; white-space: pre-wrap; font: 13px/1.4 ui-monospace, monospace; min-height: 4rem; }
+  .muted { color: #666; font-size: 13px; }
+</style>
+</head>
+<body>
+<h1>Edge KM setup</h1>
+<p class="muted">Open this page in Chrome or Edge on each PC once, at 100% page zoom. It reads this PC's screens,
+then sends them and this PC's OS to the switch over the Bluetooth link the PC already has.</p>
+
+<fieldset>
+  <legend>1. This PC's screens</legend>
+  <button id="scr">Read screens</button>
+  <div id="screens" class="muted">Not read yet. Without permission, only the screen this window is on is used.</div>
+</fieldset>
+
+<fieldset>
+  <legend>2. This PC</legend>
+  <label>OS:
+    <select id="os"><option value="linux">Linux</option><option value="mac">macOS</option><option value="win">Windows</option></select>
+  </label>
+  &nbsp; <label>The other PC's screen is to my
+    <select id="side"><option value="right">right</option><option value="left">left</option></select>
+  </label>
+  <div id="macrow" style="margin-top:.4rem">
+    <label>Mac tracking speed: <input id="speed" size="7" placeholder="0.6875"></label>
+    <div class="muted">In Terminal: <code>defaults read -g com.apple.mouse.scaling</code> (empty = Apple's default)</div>
+  </div>
+</fieldset>
+
+<fieldset>
+  <legend>3. Send to the switch</legend>
+  <button id="send">Connect and send</button>
+  <div class="muted">Pick "Edge KM A" or "Edge KM B", whichever this PC is paired with.</div>
+</fieldset>
+
+<div id="log"></div>
+
+<script>
+const SVC = 'e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e01';
+const CHR = 'e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e02';
+const $ = id => document.getElementById(id);
+const log = m => { $('log').textContent += m + '\n'; };
+let desk = { w: screen.width, h: screen.height, from: 'this screen only' };
+
+// OS guess
+const plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+$('os').value = /mac/i.test(plat) ? 'mac' : /win/i.test(plat) ? 'win' : 'linux';
+const showMac = () => { $('macrow').style.display = $('os').value === 'mac' ? '' : 'none'; };
+$('os').onchange = showMac; showMac();
+$('screens').textContent = `${screen.width} x ${screen.height} (this screen; press "Read screens" for all of them)`;
+
+$('scr').onclick = async () => {
+  try {
+    const d = await window.getScreenDetails();
+    const s = d.screens;
+    const l = Math.min(...s.map(x => x.left)), t = Math.min(...s.map(x => x.top));
+    const r = Math.max(...s.map(x => x.left + x.width)), b = Math.max(...s.map(x => x.top + x.height));
+    desk = { w: r - l, h: b - t, from: `${s.length} screen(s)` };
+    $('screens').innerHTML = s.map(x => `${x.label || 'screen'}: ${x.width} x ${x.height} at (${x.left}, ${x.top}), scale ${x.devicePixelRatio}${x.isPrimary ? ', main' : ''}`).join('<br>')
+      + `<br><b>Whole desktop: ${desk.w} x ${desk.h}</b>`;
+  } catch (e) {
+    $('screens').textContent = `Could not read all screens (${e.message}). Using this screen: ${screen.width} x ${screen.height}`;
+  }
+};
+
+$('send').onclick = async () => {
+  if (!navigator.bluetooth) { log('This browser has no Web Bluetooth. Use Chrome or Edge (on Linux it may need chrome://flags/#enable-experimental-web-platform-features).'); return; }
+  try {
+    const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }, { namePrefix: 'Edge KM' }], optionalServices: [SVC] });
+    log(`Picked ${dev.name || dev.id}, connecting...`);
+    const gatt = await dev.gatt.connect();
+    const chr = await (await gatt.getPrimaryService(SVC)).getCharacteristic(CHR);
+    const who = new TextDecoder().decode(await chr.readValue());
+    log(`The switch says this PC is ${who}.`);
+    const lines = [`os ${$('os').value}`];
+    if ($('os').value === 'mac' && $('speed').value.trim()) lines.push(`speed ${parseFloat($('speed').value)}`);
+    lines.push(`screen ${Math.round(desk.w)}x${Math.round(desk.h)}`, `other ${$('side').value}`);
+    for (const l of lines) { await chr.writeValueWithResponse(new TextEncoder().encode(l)); log('sent: ' + l); }
+    log('Done. The switch keeps this setup across restarts.');
+  } catch (e) {
+    log('Failed: ' + e.name + ': ' + e.message);
+  }
+};
+</script>
+</body>
+</html>

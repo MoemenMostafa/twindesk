@@ -24,6 +24,7 @@ int devices_find(const uint8_t bda[6]);          // slot or -1
 // (0 = public for a new record); an empty/NULL name keeps the stored one. Returns slot or -1 if full.
 int devices_add(const uint8_t bda[6], uint8_t transport, int addr_type, const char *name);
 void devices_clear(void);
+void devices_remove(int slot);                    // forget one slot (bond removal is the caller's)
 int devices_count(void);
 
 #endif

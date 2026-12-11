@@ -56,6 +56,8 @@ void km_core_pc_leds(uint8_t pc, uint8_t leds);       // LED state a PC sent to 
 void km_core_switch(uint8_t pc);                       // manual switch: cursor goes to the screen centre
 void km_core_toggle(void);
 void km_core_set_game(bool on);
+void km_core_set_screen(uint8_t pc, uint16_t w, uint16_t h);  // whole desktop of that PC, in its cursor units
+void km_core_set_side(int8_t pc2_side);
 
 uint8_t km_core_active(void);
 bool km_core_game(void);

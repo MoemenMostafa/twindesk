@@ -16,6 +16,7 @@
 #include "esp_gatt_common_api.h"
 #include "esp_gatts_api.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "nvs.h"
@@ -24,11 +25,28 @@
 static const char *TAG = "hogp";
 
 #define DEVICE_NAME "Edge KM"
-#define APPEARANCE  0x03C0 // generic HID
+// Keyboard: Linux (BlueZ) shows the input-keyboard icon for it and none for generic HID (0x03C0).
+// Bluetooth carries only this category, never an image, so a custom icon is not possible.
+#define APPEARANCE  0x03C1
 
 /* ------------------------------------------------------------------ report map */
 // Same reports as rev A's USB device (rp2040-common/km_usb.c), with a report ID on the keyboard.
 enum { RID_KBD = 1, RID_ABS = 2, RID_REL = 3, RID_CONSUMER = 4 };
+
+/* The absolute mouse is a HID service of its own, with no report ID. In one service with the
+   relative mouse (report IDs 2 and 3), macOS moved the pointer from it but ignored its buttons:
+   no clicks, no drag. Others saw the same and fixed it this way (Open-Kiwi PR #2: absolute mouse
+   on its own interface, no report ID). Linux shows it as a separate input device. */
+static const uint8_t abs_map[] = {
+    // buttons, X, Y (0..32767), wheel, pan
+    0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x09, 0x01, 0xA1, 0x00,
+    0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02,
+    0x95, 0x01, 0x75, 0x03, 0x81, 0x01,
+    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x16, 0x00, 0x00, 0x26, 0xFF, 0x7F, 0x75, 0x10, 0x95, 0x02, 0x81, 0x02,
+    0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
+    0x05, 0x0C, 0x0A, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
+    0xC0, 0xC0,
+};
 
 static const uint8_t report_map[] = {
     // keyboard, report ID 1: mods, reserved, 6 keys; LED output
@@ -39,14 +57,6 @@ static const uint8_t report_map[] = {
     0x95, 0x01, 0x75, 0x03, 0x91, 0x01,
     0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x05, 0x07, 0x19, 0x00, 0x2A, 0xFF, 0x00, 0x81, 0x00,
     0xC0,
-    // absolute mouse, report ID 2: buttons, X, Y (0..32767), wheel, pan
-    0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, RID_ABS, 0x09, 0x01, 0xA1, 0x00,
-    0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02,
-    0x95, 0x01, 0x75, 0x03, 0x81, 0x01,
-    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x16, 0x00, 0x00, 0x26, 0xFF, 0x7F, 0x75, 0x10, 0x95, 0x02, 0x81, 0x02,
-    0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
-    0x05, 0x0C, 0x0A, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
-    0xC0, 0xC0,
     // relative mouse, report ID 3 (game mode): buttons, dx, dy, wheel, pan
     0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, RID_REL, 0x09, 0x01, 0xA1, 0x00,
     0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02,
@@ -79,7 +89,7 @@ static uint8_t cp_val, pm_val = 1;                              // protocol mode
 static uint8_t ccc_kbd[2], ccc_abs[2], ccc_rel[2], ccc_con[2];
 static uint8_t kbd_in[8], kbd_out[1], abs_in[7], rel_in[5], con_in[2];
 static const uint8_t ref_kbd_in[2] = {RID_KBD, 1}, ref_kbd_out[2] = {RID_KBD, 2};
-static const uint8_t ref_abs[2] = {RID_ABS, 1}, ref_rel[2] = {RID_REL, 1}, ref_con[2] = {RID_CONSUMER, 1};
+static const uint8_t ref_abs[2] = {0, 1}, ref_rel[2] = {RID_REL, 1}, ref_con[2] = {RID_CONSUMER, 1};
 static uint8_t batt = 100, ccc_batt[2];
 // PnP ID: vendor ID source 2 (USB), VID 0x1209 / PID 0x0002 (pid.codes test range), version 1.0
 static const uint8_t pnp_id[7] = {0x02, 0x09, 0x12, 0x02, 0x00, 0x00, 0x01};
@@ -102,7 +112,6 @@ enum {
     H_MAP_C, H_MAP,
     H_KBD_C, H_KBD, H_KBD_CCC, H_KBD_REF,
     H_LED_C, H_LED, H_LED_REF,
-    H_ABS_C, H_ABS, H_ABS_CCC, H_ABS_REF,
     H_REL_C, H_REL, H_REL_CCC, H_REL_REF,
     H_CON_C, H_CON, H_CON_CCC, H_CON_REF,
     H_NB
@@ -117,12 +126,21 @@ static const esp_gatts_attr_db_t hid_db[H_NB] = {
     [H_KBD_C] = CHR(P_RN), [H_KBD] = ATTR(UUID_REPORT, ENC_R, 8, 8, kbd_in),
     [H_KBD_CCC] = CCC(ccc_kbd), [H_KBD_REF] = RREF(ref_kbd_in),
     [H_LED_C] = CHR(P_RWW), [H_LED] = ATTR(UUID_REPORT, ENC_RW, 1, 1, kbd_out), [H_LED_REF] = RREF(ref_kbd_out),
-    [H_ABS_C] = CHR(P_RN), [H_ABS] = ATTR(UUID_REPORT, ENC_R, 7, 7, abs_in),
-    [H_ABS_CCC] = CCC(ccc_abs), [H_ABS_REF] = RREF(ref_abs),
     [H_REL_C] = CHR(P_RN), [H_REL] = ATTR(UUID_REPORT, ENC_R, 5, 5, rel_in),
     [H_REL_CCC] = CCC(ccc_rel), [H_REL_REF] = RREF(ref_rel),
     [H_CON_C] = CHR(P_RN), [H_CON] = ATTR(UUID_REPORT, ENC_R, 2, 2, con_in),
     [H_CON_CCC] = CCC(ccc_con), [H_CON_REF] = RREF(ref_con),
+};
+
+enum { A_SVC, A_INFO_C, A_INFO, A_CP_C, A_CP, A_MAP_C, A_MAP, A_IN_C, A_IN, A_CCC, A_REF, A_NB };
+static uint8_t cp_abs;
+static const esp_gatts_attr_db_t abs_db[A_NB] = {
+    [A_SVC] = SVC(UUID_HID),
+    [A_INFO_C] = CHR(P_R), [A_INFO] = ATTR(UUID_INFO, ESP_GATT_PERM_READ, 4, 4, hid_info),
+    [A_CP_C] = CHR(P_WNR), [A_CP] = ATTR(UUID_CP, ENC_RW, 1, 1, &cp_abs),
+    [A_MAP_C] = CHR(P_R), [A_MAP] = ATTR(UUID_MAP, ENC_R, sizeof(abs_map), sizeof(abs_map), abs_map),
+    [A_IN_C] = CHR(P_RN), [A_IN] = ATTR(UUID_REPORT, ENC_R, 7, 7, abs_in),
+    [A_CCC] = CCC(ccc_abs), [A_REF] = RREF(ref_abs),
 };
 
 enum { B_SVC, B_LVL_C, B_LVL, B_CCC, B_NB };
@@ -139,7 +157,21 @@ static const esp_gatts_attr_db_t dis_db[D_NB] = {
     [D_MANU_C] = CHR(P_R), [D_MANU] = ATTR(UUID_MANU, ESP_GATT_PERM_READ, sizeof(manu) - 1, sizeof(manu) - 1, manu),
 };
 
-static uint16_t hid_h[H_NB];
+// Setup service for the one-time setup page (Web Bluetooth). One characteristic: a PC writes one text
+// line at a time ("os mac", "screen 1920x1080", "other right", "speed 2"); reading it gives "PC 1" or
+// "PC 2", the slot that PC is on. Service e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e01, characteristic ...02.
+static const uint8_t UUID_SETUP_SVC[16] = {0x01, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
+static const uint8_t UUID_SETUP_CHR[16] = {0x02, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
+static uint8_t setup_val[48];
+enum { S_SVC, S_VAL_C, S_VAL, S_NB };
+static const esp_gatts_attr_db_t setup_db[S_NB] = {
+    [S_SVC] = {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, (uint8_t *)&UUID_PRI, ESP_GATT_PERM_READ, 16, 16, (uint8_t *)UUID_SETUP_SVC}},
+    [S_VAL_C] = CHR(P_RWW),
+    [S_VAL] = {{ESP_GATT_RSP_BY_APP}, {ESP_UUID_LEN_128, (uint8_t *)UUID_SETUP_CHR, ENC_RW, sizeof(setup_val), 0, setup_val}},
+};
+
+static uint16_t hid_h[H_NB], abs_h[A_NB], set_h[S_NB];
+static hogp_setup_cb_t s_setup_cb;
 static esp_gatt_if_t s_if = ESP_GATT_IF_NONE;
 static int s_svc_started;  // BAS and DIS services started so far
 
@@ -149,12 +181,35 @@ typedef struct {
     uint16_t conn_id;
     esp_bd_addr_t bda;
     uint16_t interval;  // units of 1.25 ms
-    uint32_t sent, failed, merged;
+    uint32_t sent, failed, merged, congestions;
     bool asked_timeout;     // asked this PC once for a longer supervision timeout
-    uint8_t abs_buttons;    // buttons in the last absolute report sent
+    bool checked;           // 4 s after connecting: logged its controller, asked again for a short interval
+    int64_t conn_us;
+    bool congested;         // GATT says the link is congested: hold moves back like a full queue
+    uint8_t q_max;          // most free TX buffers seen on this link lately = queue empty
+    uint8_t q_win;          // most seen in the current 1 s window
+    int64_t q_win_start;
     bool abs_pending;       // newest absolute position, waiting for room in the TX queue
     uint8_t abs_rep[7];
+    // smoothing (s_smooth_ms > 0): recent positions on an even timeline, newest last
+    struct { int64_t t; uint16_t x, y; } hist[8];
+    uint8_t hn;
+    int64_t raw_last;       // when the newest position arrived
+    float gap_est;          // usual time between mouse positions, us
+    uint8_t buttons;
+    bool out_valid;
+    bool starving;          // smoothing ran past the newest position while the hand was moving
+    uint32_t starved;       // how many times (each = a short stop, then a catch-up jump)
+    uint16_t out_x, out_y;  // last position sent
 } host_t;
+
+/* Smoothing. Mouse positions reach us unevenly (measured: 29 % bunched under 8 ms, 9 % late over
+   16 ms; the mouse reports every ~10 ms) and the PC link sends on its own beat (7.5 or 15 ms), so each
+   send carried 0, 1 or 2 mouse moves: uneven steps, felt as "not smooth", in game mode too. Instead,
+   positions are put back on an even timeline (a bunched one is spaced out by ~0.7 of the usual gap)
+   and every send carries where the pointer was s_smooth_ms ago, interpolated. Costs that much delay.
+   Clicks, wheel and pan go out at once, at the position on screen. 0 = off (newest position only). */
+static volatile int s_smooth_ms = 20;  // bridges most late mouse reports; 12 left Mac bursts (D0 = off)
 
 static host_t s_host[HOGP_HOSTS];
 static SemaphoreHandle_t s_lock;
@@ -172,7 +227,7 @@ static esp_ble_adv_params_t adv_params = {
 static uint8_t hid_uuid128[16] = {0xfb, 0x34, 0x9b, 0x5f, 0x80, 0x00, 0x00, 0x80,
                                   0x00, 0x10, 0x00, 0x00, 0x12, 0x18, 0x00, 0x00};
 
-static esp_ble_adv_data_t adv_data = {
+__attribute__((unused)) static esp_ble_adv_data_t adv_data = {
     .set_scan_rsp = false,
     .include_name = true,
     .include_txpower = false,
@@ -182,14 +237,50 @@ static esp_ble_adv_data_t adv_data = {
     .flag = ESP_BLE_ADV_FLAG_GEN_DISC | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT,
 };
 
+/* "Edge KM A" / "Edge KM B" (BLE 5 builds, i.e. the ESP32-C3): one advertising set per slot, each
+   with its own static random address, so a PC is PC 1 or PC 2 by the name it paired with, not by
+   pairing order. We hand out no identity key (IRK/identity address): a PC then keeps the set's own
+   address as ours and reconnects to that set. */
+#if CONFIG_BT_BLE_50_FEATURES_SUPPORTED
+#define HOGP_AB 1
+static const char *const AB_NAME[HOGP_HOSTS] = {DEVICE_NAME " A", DEVICE_NAME " B"};
+static bool s_ab_on[HOGP_HOSTS];
+static int s_ab_ready;  // sets configured (params, address, data)
+// Which set each new connection came through. ADV_TERMINATED (GAP) and CONNECT (GATTS) may come
+// in either order; whichever is second finishes the pairing of the two.
+typedef struct { bool valid; uint16_t handle; int inst; } ab_term_t;
+static ab_term_t s_term[4];
+static struct { bool valid; uint16_t handle, conn_id, interval; esp_bd_addr_t bda; } s_pend[4];
+#else
+#define HOGP_AB 0
+#endif
+
 static int free_slots(void) {
     int n = 0;
     for (int i = 0; i < HOGP_HOSTS; i++) n += !s_host[i].used;
     return n;
 }
 
+#if HOGP_AB
+static void ab_start(int i) {
+    esp_ble_gap_ext_adv_t a = {.instance = (uint8_t)i, .duration = 0, .max_events = 0};
+    esp_ble_gap_ext_adv_start(1, &a);
+}
+#endif
+
 // Advertise while a slot is free; bonded PCs reconnect to the same advertising.
 static void adv_update(void) {
+#if HOGP_AB
+    if (s_ab_ready < HOGP_HOSTS) return;
+    for (int i = 0; i < HOGP_HOSTS; i++) {
+        if (!s_host[i].used && !s_ab_on[i]) ab_start(i);
+        else if (s_host[i].used && s_ab_on[i]) {
+            uint8_t inst = (uint8_t)i;
+            esp_ble_gap_ext_adv_stop(1, &inst);
+        }
+    }
+    return;
+#endif
     if (!s_adv_ready) return;
     bool want = free_slots() > 0;
     if (want && !s_adv_on) {
@@ -228,7 +319,7 @@ static bool addr_zero(const uint8_t *b) {
     return true;
 }
 
-static int pick_slot_locked(const uint8_t *bda) {
+__attribute__((unused)) static int pick_slot_locked(const uint8_t *bda) {
     for (int i = 0; i < HOGP_HOSTS; i++)
         if (!s_host[i].used && !memcmp(s_owner[i], bda, 6)) return i;
     for (int pass = 0; pass < 2; pass++)
@@ -246,6 +337,8 @@ static void owner_clear(const uint8_t *bda) {
         if (!memcmp(s_owner[i], bda, 6)) memset(s_owner[i], 0, 6);
     owners_save();
 }
+
+static void host_connected(int i, uint16_t conn_id, uint16_t interval, const uint8_t *bda);
 
 static int slot_by_conn(uint16_t conn_id) {
     for (int i = 0; i < HOGP_HOSTS; i++)
@@ -268,6 +361,58 @@ static const char *bda_str(const uint8_t *b, char *buf) {
 void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
     char a[18];
     switch (e) {
+#if HOGP_AB
+    case ESP_GAP_BLE_EXT_ADV_SET_PARAMS_COMPLETE_EVT:
+        if (p->ext_adv_set_params.status != ESP_BT_STATUS_SUCCESS)
+            ESP_LOGE(TAG, "advertising set %d params failed: 0x%x", p->ext_adv_set_params.instance, p->ext_adv_set_params.status);
+        break;
+    case ESP_GAP_BLE_EXT_ADV_SET_RAND_ADDR_COMPLETE_EVT:
+        if (p->ext_adv_set_rand_addr.status != ESP_BT_STATUS_SUCCESS)
+            ESP_LOGE(TAG, "advertising set %d address failed: 0x%x", p->ext_adv_set_rand_addr.instance, p->ext_adv_set_rand_addr.status);
+        break;
+    case ESP_GAP_BLE_EXT_ADV_DATA_SET_COMPLETE_EVT:
+        if (++s_ab_ready == HOGP_HOSTS) adv_update();
+        break;
+    case ESP_GAP_BLE_EXT_ADV_START_COMPLETE_EVT:
+        // adv_kick() repeats starts; only log changes
+        if (p->ext_adv_start.status == ESP_BT_STATUS_SUCCESS) {
+            for (int k = 0; k < p->ext_adv_start.instance_num; k++) {
+                int i = p->ext_adv_start.instance[k];
+                if (i < HOGP_HOSTS && !s_ab_on[i]) {
+                    s_ab_on[i] = true;
+                    ESP_LOGI(TAG, "advertising as \"%s\"", AB_NAME[i]);
+                }
+            }
+        }
+        break;
+    case ESP_GAP_BLE_EXT_ADV_STOP_COMPLETE_EVT:
+        for (int k = 0; k < p->ext_adv_stop.instance_num; k++)
+            if (p->ext_adv_stop.instance[k] < HOGP_HOSTS) s_ab_on[p->ext_adv_stop.instance[k]] = false;
+        break;
+    case ESP_GAP_BLE_ADV_TERMINATED_EVT: {
+        int inst = p->adv_terminate.adv_instance;
+        if (inst >= HOGP_HOSTS) break;
+        s_ab_on[inst] = false;
+        if (p->adv_terminate.status != 0) break;  // ended without a connection
+        uint16_t h = p->adv_terminate.conn_idx;
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        int k = 0;
+        while (k < 4 && !(s_pend[k].valid && s_pend[k].handle == h)) k++;
+        if (k < 4) {  // CONNECT came first
+            s_pend[k].valid = false;
+            uint16_t cid = s_pend[k].conn_id, itv = s_pend[k].interval;
+            esp_bd_addr_t bda;
+            memcpy(bda, s_pend[k].bda, 6);
+            xSemaphoreGive(s_lock);
+            host_connected(inst, cid, itv, bda);
+            break;
+        }
+        for (k = 0; k < 4 && s_term[k].valid; k++) {}
+        s_term[k < 4 ? k : 0] = (ab_term_t){.valid = true, .handle = h, .inst = inst};
+        xSemaphoreGive(s_lock);
+        break;
+    }
+#else
     case ESP_GAP_BLE_ADV_DATA_SET_COMPLETE_EVT:
         s_adv_ready = true;
         adv_update();
@@ -284,6 +429,7 @@ void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
         s_adv_on = false;
         ESP_LOGI(TAG, "advertising off");
         break;
+#endif
     case ESP_GAP_BLE_AUTH_CMPL_EVT: {
         const esp_ble_auth_cmpl_t *ac = &p->ble_security.auth_cmpl;
         xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -318,7 +464,7 @@ void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
         }
         xSemaphoreGive(s_lock);
         if (ask_timeout) {
-            esp_ble_conn_update_params_t cp = {.min_int = 12, .max_int = 24, .latency = 0, .timeout = 500};
+            esp_ble_conn_update_params_t cp = {.min_int = 6, .max_int = 9, .latency = 0, .timeout = 500};
             memcpy(cp.bda, p->update_conn_params.bda, 6);
             esp_ble_gap_update_conn_params(&cp);
             ESP_LOGI(TAG, "host %d: timeout %d ms is short, asking for 5 s", i, p->update_conn_params.timeout * 10);
@@ -346,6 +492,70 @@ void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
     }
 }
 
+// A PC is connected on slot i: record it, ask for encryption and a short interval.
+static void host_connected(int i, uint16_t conn_id, uint16_t interval, const uint8_t *bda) {
+    char a[18];
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_host[i] = (host_t){.used = true, .conn_id = conn_id, .interval = interval, .conn_us = esp_timer_get_time()};
+    memcpy(s_host[i].bda, bda, 6);
+#if HOGP_AB
+    if (memcmp(s_owner[i], bda, 6)) {
+        memcpy(s_owner[i], bda, 6);
+        owners_save();
+    }
+#endif
+    xSemaphoreGive(s_lock);
+    ESP_LOGI(TAG, "host %d: connected %s, conn %d, interval %.2f ms", i, bda_str(bda, a), conn_id, interval * 1.25f);
+#if HOGP_AB
+    // One GAP Device Name for both sets: show the name this PC connected to while it reads it.
+    esp_ble_gap_set_device_name(AB_NAME[i]);
+#endif
+    esp_ble_set_encryption((uint8_t *)bda, ESP_BLE_SEC_ENCRYPT);
+    // 7.5-11.25 ms: smoother pointer than 15 ms. macOS takes 11.25 ms at best for HID.
+    esp_ble_conn_update_params_t cp = {.min_int = 6, .max_int = 9, .latency = 0, .timeout = 400};
+    memcpy(cp.bda, bda, 6);
+    esp_ble_gap_update_conn_params(&cp);
+    adv_update();
+}
+
+#if HOGP_AB
+// Static random address for set i: from the chip's public address, top two bits set (static).
+static void ab_addr(int i, esp_bd_addr_t out) {
+    memcpy(out, esp_bt_dev_get_address(), 6);
+    out[0] |= 0xC0;
+    out[5] ^= (uint8_t)(0x5A + i);
+}
+
+static void ab_setup(void) {
+    for (int i = 0; i < HOGP_HOSTS; i++) {
+        esp_ble_gap_ext_adv_params_t ep = {
+            .type = ESP_BLE_GAP_SET_EXT_ADV_PROP_LEGACY_IND,  // plain adverts every OS understands
+            .interval_min = 0x20, .interval_max = 0x40,         // 20-40 ms
+            .channel_map = ADV_CHNL_ALL,
+            .own_addr_type = BLE_ADDR_TYPE_RANDOM,
+            .filter_policy = ADV_FILTER_ALLOW_SCAN_ANY_CON_ANY,
+            .primary_phy = ESP_BLE_GAP_PHY_1M,
+            .secondary_phy = ESP_BLE_GAP_PHY_1M,
+            .sid = (uint8_t)i,
+            .tx_power = EXT_ADV_TX_PWR_NO_PREFERENCE,
+            .scan_req_notif = false,
+        };
+        esp_bd_addr_t ra;
+        ab_addr(i, ra);
+        uint8_t d[31], n = 0;
+        const char *name = AB_NAME[i];
+        size_t nl = strlen(name);
+        d[n++] = 2; d[n++] = 0x01; d[n++] = 0x06;                                   // flags: LE general, no BR/EDR
+        d[n++] = 3; d[n++] = 0x19; d[n++] = APPEARANCE & 0xFF; d[n++] = APPEARANCE >> 8;
+        d[n++] = 3; d[n++] = 0x03; d[n++] = 0x12; d[n++] = 0x18;                  // HID service
+        d[n++] = (uint8_t)(nl + 1); d[n++] = 0x09; memcpy(&d[n], name, nl); n += nl;
+        esp_ble_gap_ext_adv_set_params(i, &ep);
+        esp_ble_gap_ext_adv_set_rand_addr(i, ra);
+        esp_ble_gap_config_ext_adv_data_raw(i, n, d);
+    }
+}
+#endif
+
 /* ------------------------------------------------------------------ GATTS */
 static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb_param_t *p) {
     char a[18];
@@ -353,7 +563,12 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
     case ESP_GATTS_REG_EVT:
         s_if = gif;
         esp_ble_gap_set_device_name(DEVICE_NAME);
+        esp_ble_gap_config_local_icon(APPEARANCE);
+#if HOGP_AB
+        ab_setup();
+#else
         esp_ble_gap_config_adv_data(&adv_data);
+#endif
         esp_ble_gatts_create_attr_tab(hid_db, gif, H_NB, 0);
         break;
     case ESP_GATTS_CREAT_ATTR_TAB_EVT: {
@@ -365,7 +580,9 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         // Start the service; the next table is created on its START_EVT. Creating it here, while
         // this service is still starting, makes Bluedroid feed START_EVT into the table creation
         // (assert in future_ready).
-        if (uuid == UUID_HID) memcpy(hid_h, p->add_attr_tab.handles, sizeof(hid_h));
+        if (uuid == UUID_HID && p->add_attr_tab.svc_inst_id == 0) memcpy(hid_h, p->add_attr_tab.handles, sizeof(hid_h));
+        if (uuid == UUID_HID && p->add_attr_tab.svc_inst_id == 3) memcpy(abs_h, p->add_attr_tab.handles, sizeof(abs_h));
+        if (p->add_attr_tab.svc_inst_id == 4) memcpy(set_h, p->add_attr_tab.handles, sizeof(set_h));
         esp_ble_gatts_start_service(p->add_attr_tab.handles[0]);
         break;
     }
@@ -373,9 +590,15 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         if (p->start.status != ESP_GATT_OK) {
             ESP_LOGE(TAG, "service %d start failed: 0x%x", p->start.service_handle, p->start.status);
         } else if (p->start.service_handle == hid_h[H_SVC]) {
+            esp_ble_gatts_create_attr_tab(abs_db, gif, A_NB, 3);
+        } else if (p->start.service_handle == abs_h[A_SVC]) {
             esp_ble_gatts_create_attr_tab(bas_db, gif, B_NB, 1);
-        } else if (s_svc_started++ == 0) {
+        } else if (s_svc_started == 0) {
+            s_svc_started++;
             esp_ble_gatts_create_attr_tab(dis_db, gif, D_NB, 2);
+        } else if (s_svc_started == 1) {
+            s_svc_started++;
+            esp_ble_gatts_create_attr_tab(setup_db, gif, S_NB, 4);  // last: the HID handles don't move
         } else {
             ESP_LOGI(TAG, "services ready");
         }
@@ -384,27 +607,44 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         // GATTS sees every LE link, also the ones we open as central to BLE keyboards/mice
         // (esp32-bt's HID host). Only links where we are the peripheral are PCs.
         if (p->connect.link_role != 1) break;
+#if HOGP_AB
+        {
+            // The slot is the advertising set the PC connected through (ADV_TERMINATED).
+            uint16_t h = p->connect.conn_handle;
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            int k = 0;
+            while (k < 4 && !(s_term[k].valid && s_term[k].handle == h)) k++;
+            if (k < 4) {
+                s_term[k].valid = false;
+                int inst = s_term[k].inst;
+                xSemaphoreGive(s_lock);
+                host_connected(inst, p->connect.conn_id, p->connect.conn_params.interval, p->connect.remote_bda);
+                break;
+            }
+            for (k = 0; k < 4 && s_pend[k].valid; k++) {}
+            if (k == 4) k = 0;
+            s_pend[k].valid = true;
+            s_pend[k].handle = h;
+            s_pend[k].conn_id = p->connect.conn_id;
+            s_pend[k].interval = p->connect.conn_params.interval;
+            memcpy(s_pend[k].bda, p->connect.remote_bda, 6);
+            xSemaphoreGive(s_lock);
+            (void)a;
+            break;
+        }
+#else
         xSemaphoreTake(s_lock, portMAX_DELAY);
         int i = pick_slot_locked(p->connect.remote_bda);
-        if (i >= 0) {
-            s_host[i] = (host_t){.used = true, .conn_id = p->connect.conn_id,
-                                 .interval = p->connect.conn_params.interval};
-            memcpy(s_host[i].bda, p->connect.remote_bda, 6);
-        }
         s_adv_on = false;  // a connection ends legacy advertising
         xSemaphoreGive(s_lock);
-        ESP_LOGI(TAG, "host %d: connected %s, conn %d, interval %.2f ms", i, bda_str(p->connect.remote_bda, a),
-                 p->connect.conn_id, p->connect.conn_params.interval * 1.25f);
         if (i < 0) {
+            ESP_LOGI(TAG, "%s connected, no free slot", bda_str(p->connect.remote_bda, a));
             esp_ble_gatts_close(gif, p->connect.conn_id);
             break;
         }
-        esp_ble_set_encryption(p->connect.remote_bda, ESP_BLE_SEC_ENCRYPT);
-        esp_ble_conn_update_params_t cp = {.min_int = 6, .max_int = 12, .latency = 0, .timeout = 400};
-        memcpy(cp.bda, p->connect.remote_bda, 6);
-        esp_ble_gap_update_conn_params(&cp);
-        adv_update();
+        host_connected(i, p->connect.conn_id, p->connect.conn_params.interval, p->connect.remote_bda);
         break;
+#endif
     }
     case ESP_GATTS_DISCONNECT_EVT: {
         xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -416,12 +656,42 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         adv_update();
         break;
     }
+    case ESP_GATTS_READ_EVT:
+        if (p->read.handle == set_h[S_VAL] && set_h[S_VAL]) {
+            int i = slot_by_conn(p->read.conn_id);
+            esp_gatt_rsp_t r = {0};
+            r.attr_value.handle = p->read.handle;
+            r.attr_value.len = (uint16_t)snprintf((char *)r.attr_value.value, sizeof(r.attr_value.value), "PC %d", i + 1);
+            esp_ble_gatts_send_response(gif, p->read.conn_id, p->read.trans_id, ESP_GATT_OK, &r);
+        }
+        break;
     case ESP_GATTS_WRITE_EVT: {
         int i = slot_by_conn(p->write.conn_id);
         uint16_t h = p->write.handle;
-        if (h == hid_h[H_LED] && p->write.len >= 1) {
+        if (h == set_h[S_VAL] && set_h[S_VAL]) {
+            if (p->write.need_rsp) {
+                esp_gatt_rsp_t r = {0};
+                r.attr_value.handle = h;
+                esp_ble_gatts_send_response(gif, p->write.conn_id, p->write.trans_id, ESP_GATT_OK, &r);
+            }
+            char line[sizeof(setup_val) + 1];
+            uint16_t n = p->write.len < sizeof(setup_val) ? p->write.len : sizeof(setup_val);
+            memcpy(line, p->write.value, n);
+            line[n] = 0;
+            ESP_LOGI(TAG, "host %d: setup \"%s\"", i, line);
+            if (i >= 0 && s_setup_cb) s_setup_cb(i, line);
+        } else if (h == hid_h[H_LED] && p->write.len >= 1) {
             if (s_leds_cb) s_leds_cb(i, p->write.value[0] & 0x07);
-        } else if (h == hid_h[H_KBD_CCC] || h == hid_h[H_ABS_CCC] || h == hid_h[H_REL_CCC] || h == hid_h[H_CON_CCC]) {
+        } else if (h == hid_h[H_KBD_CCC] || h == abs_h[A_CCC] || h == hid_h[H_REL_CCC] || h == hid_h[H_CON_CCC]) {
+            // These need an encrypted link (ENC_RW), so the write itself proves it. Bluedroid sometimes
+            // skips AUTH_CMPL when a bonded PC reconnects (seen after a reflash): without this the PC
+            // stayed "not encrypted" and got nothing.
+            if (i >= 0 && !s_host[i].enc) {
+                xSemaphoreTake(s_lock, portMAX_DELAY);
+                s_host[i].enc = true;
+                xSemaphoreGive(s_lock);
+                ESP_LOGI(TAG, "host %d: encrypted (notifications switched on)", i);
+            }
             ESP_LOGI(TAG, "host %d: notifications %s on handle %d", i,
                      p->write.len && (p->write.value[0] & 1) ? "on" : "off", h);
         }
@@ -431,7 +701,15 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         ESP_LOGI(TAG, "conn %d: MTU %d", p->mtu.conn_id, p->mtu.mtu);
         break;
     case ESP_GATTS_CONGEST_EVT:
-        if (p->congest.congested) ESP_LOGW(TAG, "conn %d congested", p->congest.conn_id);
+    {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        int i = slot_by_conn(p->congest.conn_id);
+        if (i >= 0) {
+            s_host[i].congested = p->congest.congested;
+            if (p->congest.congested) s_host[i].congestions++;
+        }
+        xSemaphoreGive(s_lock);
+    }
         break;
     default:
         break;
@@ -439,13 +717,16 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
 }
 
 /* ------------------------------------------------------------------ reports */
-static void notify(int host, int idx, const uint8_t *data, uint16_t len) {
+static void notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t len);
+static void notify(int host, int idx, const uint8_t *data, uint16_t len) { notify_h(host, hid_h[idx], data, len); }
+
+static void notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t len) {
     if (host < 0 || host >= HOGP_HOSTS) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     host_t h = s_host[host];
     xSemaphoreGive(s_lock);
     if (!h.used || !h.enc || s_if == ESP_GATT_IF_NONE) return;
-    esp_err_t err = esp_ble_gatts_send_indicate(s_if, h.conn_id, hid_h[idx], len, (uint8_t *)data, false);
+    esp_err_t err = esp_ble_gatts_send_indicate(s_if, h.conn_id, handle, len, (uint8_t *)data, false);
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (s_host[host].used && s_host[host].conn_id == h.conn_id) {
         if (err == ESP_OK) s_host[host].sent++;
@@ -467,19 +748,135 @@ void hogp_kbd(int host, uint8_t mods, const uint8_t keys[6]) {
     notify(host, H_KBD, r, sizeof(r));
 }
 
+// Pointer positions go out one at a time: the next only once the last has left (the link's TX
+// queue is empty again). Several queued positions left in one connection event together, so Linux
+// drew them at once and then paused (measured: 31 of 43 moves 0-5 ms apart, then 25-100 ms gaps),
+// felt as stutter; and a queued position is stale by the time it leaves (lag on the Mac).
+static bool queue_empty(host_t *h) {
+    // The links share the controller's buffers: a PC that connects while it is alone sees more free
+    // ones than it ever will again once the other PC joins. Keeping that first peak as "empty" starved
+    // it for good (seen: Linux connected first, then no pointer reports). So the peak is the most seen
+    // in the last second.
+    uint8_t n = (uint8_t)esp_ble_get_cur_sendable_packets_num(h->conn_id);
+    int64_t now = esp_timer_get_time();
+    if (n > h->q_win) h->q_win = n;
+    if (now - h->q_win_start > 1000000) {
+        h->q_max = h->q_win;
+        h->q_win = n;
+        h->q_win_start = now;
+    }
+    if (n > h->q_max) h->q_max = n;
+    return n >= h->q_max;
+}
+
 // Absolute reports carry the whole state, so a newer one replaces an unsent one. When the host's
 // TX queue is full (two PCs share the radio, so connection events get skipped) the newest plain
 // move waits in abs_rep and abs_task sends it once there is room. Button changes, wheel and pan are
 // never merged: a click inside the wait would be lost.
 static bool abs_plain(const uint8_t *r, uint8_t buttons) { return r[0] == buttons && !r[5] && !r[6]; }
 
+static void hist_push(host_t *h, int64_t t, uint16_t x, uint16_t y) {
+    if (h->hn == 8) {
+        memmove(&h->hist[0], &h->hist[1], 7 * sizeof(h->hist[0]));
+        h->hn = 7;
+    }
+    h->hist[h->hn].t = t;
+    h->hist[h->hn].x = x;
+    h->hist[h->hn].y = y;
+    h->hn++;
+}
+
+static void abs_smooth_in(int host, uint8_t buttons, uint16_t x, uint16_t y, int8_t wheel, int8_t pan) {
+    int64_t now = esp_timer_get_time();
+    uint8_t r[7];
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    host_t *h = &s_host[host];
+    if (!h->used || !h->enc) {
+        xSemaphoreGive(s_lock);
+        return;
+    }
+    if (h->gap_est < 4000) h->gap_est = 10000;
+    bool moved = !h->hn || x != h->hist[h->hn - 1].x || y != h->hist[h->hn - 1].y;
+    if (moved) {
+        int64_t gap = now - h->raw_last;
+        if (h->hn && gap > 4000 && gap < 20000) h->gap_est += ((float)gap - h->gap_est) * 0.1f;
+        if (!h->hn || gap > 60000) {  // the hand was still
+            uint16_t ox = h->hn ? h->hist[h->hn - 1].x : x, oy = h->hn ? h->hist[h->hn - 1].y : y;
+            bool far = abs((int)x - ox) + abs((int)y - oy) > 2000;  // a jump (new PC, centre): no glide
+            h->hn = 0;
+            hist_push(h, now - (int64_t)h->gap_est, far ? x : ox, far ? y : oy);
+            hist_push(h, now, x, y);
+        } else {
+            int64_t t = h->hist[h->hn - 1].t + (int64_t)(0.7f * h->gap_est);
+            if (t < now) t = now;
+            if (t > now + 8000) t = now + 8000;
+            hist_push(h, t, x, y);
+        }
+        h->raw_last = now;
+    }
+    bool now_out = buttons != h->buttons || wheel || pan;
+    h->buttons = buttons;
+    if (now_out) {
+        uint16_t ox = h->out_valid ? h->out_x : x, oy = h->out_valid ? h->out_y : y;
+        r[0] = buttons; r[1] = (uint8_t)ox; r[2] = (uint8_t)(ox >> 8); r[3] = (uint8_t)oy; r[4] = (uint8_t)(oy >> 8);
+        r[5] = (uint8_t)wheel; r[6] = (uint8_t)pan;
+    }
+    xSemaphoreGive(s_lock);
+    if (now_out) notify_h(host, abs_h[A_IN], r, sizeof(r));
+}
+
+// abs_task, every 2 ms: once the queue is empty, send the position s_smooth_ms ago.
+// One position per link event, at an even pace: a timer at exactly the link interval (below) calls
+// this. Waiting for the queue to empty instead sent only every 2-4 events at uneven times (~34/s on
+// Linux's 7.5 ms link, ~40/s on the Mac's 15 ms one; felt jumpy), and a single packet in flight
+// never shows in the free-buffer count, so acknowledgements can't be used to pace either.
+static bool abs_smooth_out(host_t *h, int64_t now, uint8_t r[7]) {
+    if (!h->used || !h->enc || !h->hn || h->congested) return false;
+    int64_t target = now - (int64_t)s_smooth_ms * 1000;
+    uint16_t x, y;
+    int n = h->hn;
+    if (target <= h->hist[0].t) {
+        x = h->hist[0].x; y = h->hist[0].y;
+    } else if (target >= h->hist[n - 1].t) {
+        x = h->hist[n - 1].x; y = h->hist[n - 1].y;
+        if (!h->starving && now - h->raw_last < 60000 && n >= 2 &&
+            (h->hist[n - 1].x != h->hist[n - 2].x || h->hist[n - 1].y != h->hist[n - 2].y)) {
+            h->starving = true;  // still moving, but nothing newer has arrived yet
+            h->starved++;
+        }
+    } else {
+        h->starving = false;
+        int i = 0;
+        while (i < n - 2 && h->hist[i + 1].t <= target) i++;
+        float f = (float)(target - h->hist[i].t) / (float)(h->hist[i + 1].t - h->hist[i].t);
+        x = (uint16_t)(h->hist[i].x + (h->hist[i + 1].x - h->hist[i].x) * f + 0.5f);
+        y = (uint16_t)(h->hist[i].y + (h->hist[i + 1].y - h->hist[i].y) * f + 0.5f);
+    }
+    if (h->out_valid && x == h->out_x && y == h->out_y) return false;
+    h->out_valid = true;
+    h->out_x = x;
+    h->out_y = y;
+    r[0] = h->buttons; r[1] = (uint8_t)x; r[2] = (uint8_t)(x >> 8); r[3] = (uint8_t)y; r[4] = (uint8_t)(y >> 8);
+    r[5] = r[6] = 0;
+    return true;
+}
+
+void hogp_smooth(int ms) {
+    s_smooth_ms = ms < 0 ? 0 : ms > 60 ? 60 : ms;
+    ESP_LOGI(TAG, "smoothing %d ms%s", s_smooth_ms, s_smooth_ms ? "" : " (off)");
+}
+
 void hogp_abs(int host, uint8_t buttons, uint16_t x, uint16_t y, int8_t wheel, int8_t pan) {
     uint8_t r[7] = {buttons, (uint8_t)x, (uint8_t)(x >> 8), (uint8_t)y, (uint8_t)(y >> 8), (uint8_t)wheel, (uint8_t)pan};
     if (host < 0 || host >= HOGP_HOSTS) return;
+    if (s_smooth_ms > 0) {
+        abs_smooth_in(host, buttons, x, y, wheel, pan);
+        return;
+    }
     xSemaphoreTake(s_lock, portMAX_DELAY);
     host_t *h = &s_host[host];
     bool ok = h->used && h->enc;
-    bool room = ok && esp_ble_get_cur_sendable_packets_num(h->conn_id) > 0;
+    bool room = ok && !h->congested && queue_empty(h);
     bool plain = !wheel && !pan && (!h->abs_pending || abs_plain(h->abs_rep, buttons));
     if (ok && plain && (!room || h->abs_pending)) {
         if (h->abs_pending) h->merged++;
@@ -492,19 +889,9 @@ void hogp_abs(int host, uint8_t buttons, uint16_t x, uint16_t y, int8_t wheel, i
     bool flush = h->abs_pending;
     if (flush) memcpy(old, h->abs_rep, sizeof(old));
     h->abs_pending = false;
-    bool btn_change = h->abs_buttons != buttons;
-    h->abs_buttons = buttons;
     xSemaphoreGive(s_lock);
-    if (flush) notify(host, H_ABS, old, sizeof(old));
-    notify(host, H_ABS, r, sizeof(r));
-    // macOS moves the pointer from the absolute report but ignores its buttons (seen 2026-12-11: no
-    // clicks, 0 failed reports). It does take buttons from the relative collection, so repeat button
-    // changes there with no movement. Linux merges both collections into one input device with one
-    // button state, so the repeat is a no-op there.
-    if (btn_change) {
-        uint8_t rr[5] = {buttons, 0, 0, 0, 0};
-        notify(host, H_REL, rr, sizeof(rr));
-    }
+    if (flush) notify_h(host, abs_h[A_IN], old, sizeof(old));
+    notify_h(host, abs_h[A_IN], r, sizeof(r));
 }
 
 // Bluedroid marks advertising disabled when *any* LE link completes (l2cble_conn_comp), also the links
@@ -512,30 +899,104 @@ void hogp_abs(int host, uint8_t buttons, uint16_t x, uint16_t y, int8_t wheel, i
 // an ADV_STOP event. Seen: s_adv_on still true, the laptop hearing 1 advert in 6 s, the Mac unable to
 // reconnect. So while a PC slot is free, start advertising again every 3 s.
 static void adv_kick(void) {
+#if HOGP_AB
+    if (s_ab_ready < HOGP_HOSTS) return;
+    for (int i = 0; i < HOGP_HOSTS; i++)
+        if (!s_host[i].used) ab_start(i);
+#else
     if (s_adv_ready && free_slots() > 0) esp_ble_gap_start_advertising(&adv_params);
+#endif
+}
+
+// Bluedroid internal (stack/btm/btm_acl.c): the version the PC's controller sent at connection.
+extern uint8_t BTM_ReadRemoteVersion(uint8_t *bda, uint8_t *lmp_version, uint16_t *manufacturer, uint16_t *lmp_sub);
+
+// 4 s after a PC connects. (1) Log its controller's maker (Bluetooth company ID), to learn which OS
+// each kind of PC shows, for guessing the profile later. (2) Our first ask, 7.5-11.25 ms, is outside
+// Apple's rules (HID may go down to 11.25 ms), so a Mac refuses it and stays at 15 ms; ask once more
+// within them, 11.25-15 ms. Linux and Windows took the first ask and are left alone.
+static void host_check(int i) {
+    esp_bd_addr_t bda;
+    uint16_t interval;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    host_t *h = &s_host[i];
+    bool due = h->used && h->enc && !h->checked && esp_timer_get_time() - h->conn_us > 4000000;
+    if (due) {
+        h->checked = true;
+        memcpy(bda, h->bda, 6);
+        interval = h->interval;
+    }
+    xSemaphoreGive(s_lock);
+    if (!due) return;
+    uint8_t ver = 0;
+    uint16_t maker = 0, sub = 0;
+    uint8_t st = BTM_ReadRemoteVersion(bda, &ver, &maker, &sub);
+    ESP_LOGI(TAG, "host %d: controller company 0x%04x, LL version %d, sub 0x%04x (%d)", i, maker, ver, sub, st);
+    if (interval > 9) {
+        esp_ble_conn_update_params_t cp = {.min_int = 9, .max_int = 12, .latency = 0, .timeout = 400};
+        memcpy(cp.bda, bda, 6);
+        esp_ble_gap_update_conn_params(&cp);
+        ESP_LOGI(TAG, "host %d: still at %.2f ms, asking for 11.25-15 ms (Apple's HID range)", i, interval * 1.25f);
+    }
+}
+
+static esp_timer_handle_t s_pace_tmr[HOGP_HOSTS];
+static uint16_t s_pace_itv[HOGP_HOSTS];
+
+static void pace_cb(void *arg) {
+    int i = (int)(intptr_t)arg;
+    uint8_t r[7];
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    host_t *h = &s_host[i];
+    if (h->abs_pending && (!h->used || !h->enc)) h->abs_pending = false;
+    bool send = s_smooth_ms > 0 && abs_smooth_out(h, esp_timer_get_time(), r);
+    xSemaphoreGive(s_lock);
+    if (send) notify_h(i, abs_h[A_IN], r, sizeof(r));
+}
+
+// Keep each PC's pacing timer running at its link interval (restarted when the interval changes).
+static void pace_update(void) {
+    for (int i = 0; i < HOGP_HOSTS; i++) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        uint16_t itv = s_host[i].used && s_host[i].enc ? s_host[i].interval : 0;
+        xSemaphoreGive(s_lock);
+        if (itv == s_pace_itv[i]) continue;
+        if (!s_pace_tmr[i]) {
+            esp_timer_create_args_t a = {.callback = pace_cb, .arg = (void *)(intptr_t)i, .name = "pace"};
+            if (esp_timer_create(&a, &s_pace_tmr[i]) != ESP_OK) continue;
+        }
+        esp_timer_stop(s_pace_tmr[i]);
+        if (itv) esp_timer_start_periodic(s_pace_tmr[i], (uint64_t)itv * 1250);
+        s_pace_itv[i] = itv;
+    }
 }
 
 static void abs_task(void *arg) {
     int kick = 0;
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(2) ? pdMS_TO_TICKS(2) : 1);  // 2 ms at 1 kHz tick; never 0 (busy loop)
+        pace_update();
         if (++kick >= 1500) {
             kick = 0;
             adv_kick();
         }
+        if (kick % 250 == 0)
+            for (int i = 0; i < HOGP_HOSTS; i++) host_check(i);
         for (int i = 0; i < HOGP_HOSTS; i++) {
             uint8_t r[7];
             bool send = false;
             xSemaphoreTake(s_lock, portMAX_DELAY);
             host_t *h = &s_host[i];
             if (h->abs_pending && (!h->used || !h->enc)) h->abs_pending = false;
-            if (h->abs_pending && esp_ble_get_cur_sendable_packets_num(h->conn_id) > 0) {
+            if (s_smooth_ms > 0) {
+                send = false;  // the pacing timer sends
+            } else if (h->abs_pending && !h->congested && queue_empty(h)) {
                 memcpy(r, h->abs_rep, sizeof(r));
                 h->abs_pending = false;
                 send = true;
             }
             xSemaphoreGive(s_lock);
-            if (send) notify(i, H_ABS, r, sizeof(r));
+            if (send) notify_h(i, abs_h[A_IN], r, sizeof(r));
         }
     }
 }
@@ -557,16 +1018,28 @@ void hogp_status(void) {
     memcpy(copy, s_host, sizeof(copy));
     bool adv = s_adv_on;
     xSemaphoreGive(s_lock);
+#if HOGP_AB
+    for (int i = 0; i < HOGP_HOSTS; i++) {
+        esp_bd_addr_t ra;
+        ab_addr(i, ra);
+        printf("\"%s\" (PC %d): address %s, advertising %s\n", AB_NAME[i], i + 1, bda_str(ra, a), s_ab_on[i] ? "on" : "off");
+    }
+    (void)adv;
+#else
     printf("own address %s, advertising %s\n", bda_str(esp_bt_dev_get_address(), a), adv ? "on" : "off");
+#endif
     for (int i = 0; i < HOGP_HOSTS; i++) {
         if (!copy[i].used) {
             printf("  host %d: -\n", i);
             continue;
         }
-        printf("  host %d: %s conn %d %s, interval %.2f ms, sent %lu, failed %lu, merged %lu\n", i,
+        printf("  host %d: %s conn %d %s, interval %.2f ms, sent %lu, failed %lu, merged %lu, congested %lu\n", i,
                bda_str(copy[i].bda, a), copy[i].conn_id, copy[i].enc ? "encrypted" : "NOT encrypted",
                copy[i].interval * 1.25f, (unsigned long)copy[i].sent, (unsigned long)copy[i].failed,
-               (unsigned long)copy[i].merged);
+               (unsigned long)copy[i].merged, (unsigned long)copy[i].congestions);
+        printf("    smoothing %d ms: ran dry %lu times while moving, mouse gap %.1f ms, TX free %d of %d\n", s_smooth_ms,
+               (unsigned long)copy[i].starved, copy[i].gap_est / 1000.0f,
+               esp_ble_get_cur_sendable_packets_num(copy[i].conn_id), copy[i].q_max);
     }
     int n = esp_ble_get_bond_device_num();
     printf("  %d BLE bonds (PCs + BLE keyboards/mice)\n", n);
@@ -624,6 +1097,8 @@ void hogp_forget_all(void) {  // the two PCs only; BLE keyboards/mice share the 
 }
 
 /* ------------------------------------------------------------------ init */
+void hogp_set_setup_cb(hogp_setup_cb_t cb) { s_setup_cb = cb; }
+
 esp_err_t hogp_init(hogp_leds_cb_t leds_cb) {
     s_leds_cb = leds_cb;
     s_lock = xSemaphoreCreateMutex();
@@ -638,7 +1113,12 @@ esp_err_t hogp_init(hogp_leds_cb_t leds_cb) {
     esp_ble_gap_set_security_param(ESP_BLE_SM_IOCAP_MODE, &iocap, 1);
     esp_ble_gap_set_security_param(ESP_BLE_SM_MAX_KEY_SIZE, &key_size, 1);
     esp_ble_gap_set_security_param(ESP_BLE_SM_SET_INIT_KEY, &keys, 1);
+#if HOGP_AB
+    uint8_t rsp_keys = ESP_BLE_ENC_KEY_MASK;  // no identity: the PC keeps each set's own address
+    esp_ble_gap_set_security_param(ESP_BLE_SM_SET_RSP_KEY, &rsp_keys, 1);
+#else
     esp_ble_gap_set_security_param(ESP_BLE_SM_SET_RSP_KEY, &keys, 1);
+#endif
 
     esp_err_t err = esp_ble_gatts_register_callback(gatts_cb);
     if (err == ESP_OK) err = esp_ble_gatts_app_register(0);

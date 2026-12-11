@@ -12,3 +12,10 @@ firmware/tests/test_km
 
 # scratch screenshots
 schematic/shot_test.png
+
+# rev D: generated from sdkconfig.defaults
+firmware/esp32-revd/sdkconfig
+firmware/esp32-revd/sdkconfig.old
+firmware/c3-revd/sdkconfig
+firmware/c3-revd/sdkconfig.old
+firmware/tests/test_curves

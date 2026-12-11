@@ -7,6 +7,7 @@
 #include "devices.h"
 #include "esp_bt_defs.h"
 #include "esp_check.h"
+#include "esp_gap_ble_api.h"
 #include "esp_gattc_api.h"
 #include "esp_hidh.h"
 #include "esp_hidh_gattc.h" // VERIFY: declares esp_hidh_gattc_event_handler (esp_hid component, BLE builds)
@@ -189,6 +190,9 @@ void bt_hid_set_leds(uint8_t bits) {
 
 // ---------------------------------------------------------------- open / close / input
 
+// Rev D (esp32-revd) overrides this to tune a link as it opens (e.g. no sniff mode for a mouse).
+__attribute__((weak)) void bt_hid_open_hook(const uint8_t bda[6], uint8_t transport, bool kbd_leds) {}
+
 static void on_open(esp_hidh_dev_t *dev) {
     const uint8_t *bda = esp_hidh_dev_bda_get(dev);
     if (!bda) return;
@@ -250,6 +254,8 @@ static void on_open(esp_hidh_dev_t *dev) {
     pend_finish(bda, true); // after s_rt is updated, so the worker's PAIRED count includes this device
     ESP_LOGI(TAG, "slot %d open: %s '%s' maps %d leds %d", slot, tr == ESP_HID_TRANSPORT_BLE ? "BLE" : "BT",
              esp_hidh_dev_name_get(dev), n.nmaps, n.has_out);
+
+    bt_hid_open_hook(bda, (uint8_t)tr, n.has_out);
 
     if (n.has_out) {
         led_target_t t = {dev, n.out_map, n.out_id, n.out_len};
@@ -401,11 +407,22 @@ static void do_pair(void) {
                  best.transport == ESP_HID_TRANSPORT_BLE ? "BLE" : "BT", best.rssi);
         // A device in pairing mode has usually dropped its old keys; drop ours too so security starts fresh.
         bt_gap_remove_bond(best.bda, best.transport);
-        pend_begin(best.bda, best.addr_type);
-        // BLE: esp_hidh_dev_open blocks until connected + discovered (NULL on failure).
-        // Classic: returns at once, the result arrives as ESP_HIDH_OPEN_EVENT.
-        if (esp_hidh_dev_open(best.bda, (esp_hid_transport_t)best.transport, best.addr_type)) ok = pend_wait(OPEN_TIMEOUT_MS);
-        else pend_wait(0);
+        // BLE: ask for 7.5 ms from the start (the mouse reports on every connection event, so a short
+        // fixed interval gives the PCs evenly spaced motion), and retry: with a Classic keyboard on the
+        // same radio the first connect often fails to sync (HCI 0x3e, seen with a dual-mode mouse).
+        int tries = best.transport == ESP_HID_TRANSPORT_BLE ? 4 : 1;
+        if (best.transport == ESP_HID_TRANSPORT_BLE) esp_ble_gap_set_prefer_conn_params(best.bda, 6, 9, 0, 300);
+        for (int t = 0; t < tries && !ok; t++) {
+            if (t) {
+                ESP_LOGW(TAG, "pair connect failed, retry %d of %d", t, tries - 1);
+                vTaskDelay(pdMS_TO_TICKS(300));
+            }
+            pend_begin(best.bda, best.addr_type);
+            // BLE: esp_hidh_dev_open blocks until connected + discovered (NULL on failure).
+            // Classic: returns at once, the result arrives as ESP_HIDH_OPEN_EVENT.
+            if (esp_hidh_dev_open(best.bda, (esp_hid_transport_t)best.transport, best.addr_type)) ok = pend_wait(OPEN_TIMEOUT_MS);
+            else pend_wait(0);
+        }
     }
 
     // KM_BT_PAIRED / KM_BT_PAIR_FAIL carry the connected count, then IDLE.
@@ -456,6 +473,9 @@ static void reconnect_pass(esp_hid_transport_t which) {
         if (which == ESP_HID_TRANSPORT_BLE) {
             // Blocks until connected or the BLE connection-establishment timeout
             // (CONFIG_BT_BLE_ESTAB_LINK_CONN_TOUT) expires; the device must be advertising.
+            // 7.5-11.25 ms, no skipped events, from the first packet (rev D refuses the device's later
+            // requests to change that, see main.c).
+            esp_ble_gap_set_prefer_conn_params(d.bda, 6, 9, 0, 300);
             if (esp_hidh_dev_open(d.bda, ESP_HID_TRANSPORT_BLE, d.addr_type)) pend_wait(2000); // let OPEN land
             else pend_wait(0);
         } else {

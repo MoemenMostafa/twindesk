@@ -109,6 +109,14 @@ void devices_clear(void) {
     xSemaphoreGive(s_mtx);
 }
 
+void devices_remove(int slot) {
+    if (slot < 0 || slot >= DEV_MAX) return;
+    xSemaphoreTake(s_mtx, portMAX_DELAY);
+    memset(&s_list.rec[slot], 0, sizeof(s_list.rec[slot]));
+    save_locked();
+    xSemaphoreGive(s_mtx);
+}
+
 int devices_count(void) {
     xSemaphoreTake(s_mtx, portMAX_DELAY);
     int n = 0;

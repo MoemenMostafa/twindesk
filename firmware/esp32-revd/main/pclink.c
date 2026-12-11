@@ -16,6 +16,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "hogp.h"
+#include "km_glue.h"
 #include "km_proto.h"
 
 static const char *TAG = "pclink";
@@ -56,7 +57,19 @@ static void rx_task(void *arg) {
     uint8_t buf[64];
     bool was_up = false;
     for (;;) {
-        int n = uart_read_bytes(LINK_UART, buf, sizeof(buf), pdMS_TO_TICKS(100));
+        // Wait for the first byte only, then take what else has arrived. Asking for a full buffer
+        // made uart_read_bytes wait for 64 bytes (its timeout restarts with every byte), so
+        // positions sent every 10 ms arrived 10 at a time, up to 100 ms late.
+        int n = uart_read_bytes(LINK_UART, buf, 1, pdMS_TO_TICKS(100));
+        if (n == 1) {
+            size_t more = 0;
+            uart_get_buffered_data_len(LINK_UART, &more);
+            if (more > sizeof(buf) - 1) more = sizeof(buf) - 1;
+            if (more) {
+                int m = uart_read_bytes(LINK_UART, buf + 1, more, 0);
+                if (m > 0) n += m;
+            }
+        }
         for (int i = 0; i < n; i++) {
             if (!km_decoder_push(&dec, buf[i])) continue;
             s_frames++;
@@ -68,6 +81,12 @@ static void rx_task(void *arg) {
                 s_last_status = esp_timer_get_time();
             } else if (f->type == KM_T_PC_LEDS && f->len >= 2) {
                 if (s_leds_cb) s_leds_cb(f->payload[0], f->payload[1]);
+            } else if (f->type == KM_T_PC_SETUP && f->len >= 2) {
+                char line[64];
+                uint8_t n = f->len - 1 < sizeof(line) - 1 ? f->len - 1 : sizeof(line) - 1;
+                memcpy(line, &f->payload[1], n);
+                line[n] = 0;
+                km_glue_setup(f->payload[0], line);
             }
         }
         bool up = s_last_status && esp_timer_get_time() - s_last_status < STALE_US;
@@ -146,3 +165,4 @@ void hogp_status(void) {
 void hogp_forget_all(void) { cmd('f', -1); }
 void hogp_list_bonds(void) { cmd('p', -1); }
 void hogp_forget(int idx) { cmd('d', idx); }
+void hogp_smooth(int ms) { cmd('D', ms < 0 ? 0 : ms > 60 ? 60 : ms); }
