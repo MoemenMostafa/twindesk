@@ -1,0 +1,30 @@
+# Edge KM Switch rev D, DevKit test build. Console and logs on the DevKit's USB port (UART0).
+CONFIG_IDF_TARGET="esp32"
+CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
+# Dual-mode Bluedroid does not fit the default 1 MB app partition
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+CONFIG_COMPILER_OPTIMIZATION_SIZE=y
+
+# Bluetooth: Bluedroid, dual mode, as the final firmware (Classic HID host joins in step 3)
+CONFIG_BT_ENABLED=y
+CONFIG_BT_BLUEDROID_ENABLED=y
+CONFIG_BTDM_CTRL_MODE_BTDM=y
+CONFIG_BTDM_CTRL_BR_EDR_MAX_ACL_CONN=4
+CONFIG_BTDM_CTRL_BLE_MAX_CONN=6
+CONFIG_BT_ACL_CONNECTIONS=8
+CONFIG_BT_CLASSIC_ENABLED=y
+CONFIG_BT_BLE_ENABLED=y
+CONFIG_BT_BLE_42_FEATURES_SUPPORTED=y
+CONFIG_BT_GATTS_ENABLE=y
+CONFIG_BT_GATTC_ENABLE=y
+CONFIG_BT_BLE_SMP_ENABLE=y
+
+# 1 ms tick: the abs-report flusher and test timings need ms resolution
+CONFIG_FREERTOS_HZ=1000
+
+# Keyboard/mouse side (as esp32-bt): Classic HID host. 8 s attempts to reach an absent BLE mouse/keyboard.
+# (2 s was tried while the PC links shared this radio; with the PCs on the C3 it only cut short the
+# stack's own retries after 0x3e, and the mouse never got back in.)
+CONFIG_BT_HID_ENABLED=y
+CONFIG_BT_HID_HOST_ENABLED=y
+CONFIG_BT_BLE_ESTAB_LINK_CONN_TOUT=8

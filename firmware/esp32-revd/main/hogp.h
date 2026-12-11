@@ -1,0 +1,23 @@
+// BLE HID-over-GATT peripheral: one keyboard + absolute/relative mouse + media keys, bonded to
+// up to two PCs that stay connected at the same time. Reports go to one host, picked by the caller.
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+#include "esp_gap_ble_api.h"
+
+#define HOGP_HOSTS 2
+
+typedef void (*hogp_leds_cb_t)(int host, uint8_t leds);
+
+esp_err_t hogp_init(hogp_leds_cb_t leds_cb);           // after esp_bluedroid_enable()
+void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p);  // call from the GAP callback
+
+bool hogp_ready(int host);                             // connected and encrypted
+void hogp_kbd(int host, uint8_t mods, const uint8_t keys[6]);
+void hogp_abs(int host, uint8_t buttons, uint16_t x, uint16_t y, int8_t wheel, int8_t pan);  // x, y 0..32767
+void hogp_rel(int host, uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel, int8_t pan);
+void hogp_consumer(int host, uint16_t usage);
+void hogp_status(void);
+void hogp_forget_all(void);
+void hogp_list_bonds(void);        // numbered list of bonded PCs
+void hogp_forget(int idx);         // forget one PC from that list

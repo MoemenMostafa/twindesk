@@ -1,0 +1,15 @@
+menu "Edge KM Switch rev D"
+    config KM_PAIR_SCAN_SECONDS
+        int "Pairing scan length for keyboards and mice (s)"
+        default 10
+    config KM_BLE_RETRY_MS
+        int "Retry interval for absent BLE keyboards and mice (ms)"
+        default 5000
+    config KM_PCS_VIA_C3
+        bool "PCs via an ESP32-C3 on UART2 (two-chip rev D)"
+        default y
+        help
+            Off: this ESP32 is also the BLE keyboard/mouse to the PCs (hogp.c), sharing its radio with the
+            keyboard and mouse links; tested 2026-12-11 and a 4th link could not join. On: firmware/c3-revd
+            on an ESP32-C3 holds the PC links, and reports go to it over UART2 (pclink.c).
+endmenu
