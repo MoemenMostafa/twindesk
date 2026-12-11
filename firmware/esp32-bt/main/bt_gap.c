@@ -58,9 +58,12 @@ static void add_candidate(const uint8_t bda[6], uint8_t transport, uint8_t addr_
 // Only on chips with Classic Bluetooth (ESP32). The ESP32-C3 build is BLE only.
 #if CONFIG_BT_CLASSIC_ENABLED
 
+static int s_bt_seen; // Classic devices answering the current inquiry (any class), for the log
+
 static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
     switch (event) {
     case ESP_BT_GAP_DISC_RES_EVT: {
+        s_bt_seen++;
         uint32_t cod = 0;
         int rssi = RSSI_UNKNOWN;
         bool have_cod = false;
@@ -136,7 +139,12 @@ static bool ble_is_hid(esp_ble_gap_cb_param_t *p) {
     return false;
 }
 
+// Rev D (esp32-revd) also runs a BLE HID peripheral on this stack and needs the same GAP events.
+// The default does nothing; esp32-revd overrides it.
+__attribute__((weak)) void bt_gap_ble_hook(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {}
+
 static void ble_gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
+    bt_gap_ble_hook(event, param);
     switch (event) {
     case ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT:
         xSemaphoreGive(s_ble_done);
@@ -200,10 +208,9 @@ esp_err_t bt_gap_init(void) {
     ESP_RETURN_ON_ERROR(esp_bluedroid_init(), TAG, "bluedroid init");
     ESP_RETURN_ON_ERROR(esp_bluedroid_enable(), TAG, "bluedroid enable");
 
-    // VERIFY: esp_bt_dev_set_device_name() is deprecated from v5.2 (esp_bt_gap_set_device_name /
-    // esp_ble_gap_set_device_name); deprecated only warns.
 #if CONFIG_BT_CLASSIC_ENABLED
-    esp_bt_dev_set_device_name("Edge KM Switch");
+    esp_bt_gap_set_device_name("Edge KM Switch");
+    esp_ble_gap_set_device_name("Edge KM Switch");
 
     // Classic: Just Works SSP, legacy PIN 0000, connectable (bonded keyboards reconnect to us) but
     // not discoverable.
@@ -253,13 +260,17 @@ bool bt_gap_scan_best(uint32_t seconds, bt_scan_skip_fn skip, bt_scan_result_t *
     if (inq_len < 1) inq_len = 1;
     if (inq_len > 0x30) inq_len = 0x30;
     s_bt_discovering = true;
-    if (esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, inq_len, 0) == ESP_OK) {
+    s_bt_seen = 0;
+    esp_err_t inq_err = esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, inq_len, 0);
+    if (inq_err != ESP_OK) ESP_LOGW(TAG, "classic inquiry did not start: %s", esp_err_to_name(inq_err));
+    if (inq_err == ESP_OK) {
         if (xSemaphoreTake(s_bt_done, pdMS_TO_TICKS(bt_s * 1000 + 3000)) != pdTRUE) {
             esp_bt_gap_cancel_discovery();
             xSemaphoreTake(s_bt_done, pdMS_TO_TICKS(1000));
         }
     }
     s_bt_discovering = false;
+    ESP_LOGI(TAG, "classic inquiry: %d device(s) answered", s_bt_seen);
 #else
     uint32_t ble_s = seconds; // BLE only: the whole scan time goes to BLE
 #endif

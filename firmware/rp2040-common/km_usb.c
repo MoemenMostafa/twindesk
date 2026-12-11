@@ -6,7 +6,14 @@
 #include "tusb.h"
 
 #ifndef KM_USB_PRODUCT
+// CMake can't pass a string with parentheses as a define, so the PC number comes in on its own.
+#ifdef KM_USB_PC
+#define KM_STR_(x) #x
+#define KM_STR(x) KM_STR_(x)
+#define KM_USB_PRODUCT "Edge KM Switch (PC " KM_STR(KM_USB_PC) ")"
+#else
 #define KM_USB_PRODUCT "Edge KM Switch"
+#endif
 #endif
 
 // pid.codes test VID/PID: fine for your own devices. Request your own PID before distributing.

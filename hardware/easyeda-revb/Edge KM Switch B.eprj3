@@ -1,0 +1,96 @@
+{
+  "name": "Edge KM Switch B",
+  "owner_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "creator_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "created_at": "2026-12-07 23:30:39",
+  "updated_at": "2026-12-07 23:30:39",
+  "modifier_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "content": "Two-PC keyboard/mouse switch with Bluetooth, rev B (hand-reflow, RP2040-Zero modules)",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "fc47387900db7664",
+  "branch_uuid": "",
+  "pcb_count": 0,
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "ac04044c272e79b2": {
+        "uuid": "ac04044c272e79b2",
+        "title": "Board1",
+        "zIndex": 1
+      }
+    },
+    "schematics": {
+      "d6e29d2ac62e1ee2": {
+        "uuid": "d6e29d2ac62e1ee2",
+        "name": "Schematic1",
+        "board": "ac04044c272e79b2",
+        "source": "",
+        "version": "1796682838994",
+        "updateTime": 1796682838994
+      }
+    },
+    "sheets": {
+      "b45b51aba462b8cd": {
+        "uuid": "b45b51aba462b8cd",
+        "title": "Rev B",
+        "schematic_uuid": "d6e29d2ac62e1ee2",
+        "zIndex": 1,
+        "source": "",
+        "version": "1796682838994",
+        "updateTime": 1796682838994
+      }
+    },
+    "pcbs": {
+      "30fec9a79cd964d9": {
+        "uuid": "30fec9a79cd964d9",
+        "title": "PCB1",
+        "board": "ac04044c272e79b2",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1796683269990",
+        "updateTime": 1796683269990
+      }
+    },
+    "panels": {
+      "c1a2192ad63cb9b9": {
+        "uuid": "c1a2192ad63cb9b9",
+        "title": "Panel1",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {
+      "uuid": "0819f05c4eef4c71ace90d822a990e87"
+    },
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "fc47387900db7664",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true,
+          "nonElectronicAddIntoBom": false,
+          "nonElectronicUpdatePcb": false
+        }
+      }
+    }
+  }
+}

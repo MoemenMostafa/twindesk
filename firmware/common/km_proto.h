@@ -45,6 +45,11 @@ typedef enum {
 
     // RP2040-B -> RP2040-A
     KM_T_B_STATUS   = 0x31, // mounted, suspended                      (2)
+    // Rev D, two-chip: ESP32 (keyboard/mouse host + km_core) <-> ESP32-C3 (BLE keyboard/mouse to both PCs)
+    KM_T_PC_REPORT  = 0x22, // pc, report_id, data[...]                (2..)  ESP32 -> C3, see esp32-revd/main/pclink.c
+    KM_T_PC_CMD     = 0x13, // cmd char, arg                           (1..2) ESP32 -> C3: s status, p list, d forget n, f forget all
+    KM_T_PC_STATUS  = 0x32, // ready bits (bit0 PC 1, bit1 PC 2)       (1)    C3 -> ESP32, on change and every second
+    KM_T_PC_LEDS    = 0x33, // pc, led bits (KM_LED_*)                 (2)    C3 -> ESP32
 } km_type_t;
 
 typedef enum {
@@ -53,6 +58,12 @@ typedef enum {
     KM_BT_PAIRED = 2,     // pairing finished successfully
     KM_BT_PAIR_FAIL = 3,  // nothing found, or connecting failed
 } km_bt_state_t;
+
+// KM_T_PC_REPORT report_id and data (same IDs as the BLE report map in esp32-revd/main/hogp.c)
+#define KM_PC_RID_KBD       1u  // mods, keys[6]                         (7)
+#define KM_PC_RID_ABS       2u  // buttons, x16, y16 (0..32767), wheel, pan (7)
+#define KM_PC_RID_REL       3u  // buttons, dx, dy, wheel, pan            (5)
+#define KM_PC_RID_CONSUMER  4u  // usage16                               (2)
 
 #define KM_LED_NUM     0x01u
 #define KM_LED_CAPS    0x02u

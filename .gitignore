@@ -12,3 +12,8 @@ firmware/tests/test_km
 
 # scratch screenshots
 schematic/shot_test.png
+firmware/esp32-bt/sdkconfig.c3
+firmware/esp32-bt/sdkconfig.esp32
+firmware/esp32-bt/sdkconfig.breadboard
+firmware/esp32-bt/dependencies.lock
+firmware/esp32-bt/managed_components/
