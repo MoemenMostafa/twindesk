@@ -1,7 +1,7 @@
 # Rev D: the rev A ESP32 HID host (esp32-bt) + rev A's switching logic (km_core) + a two-host BLE HID
 # peripheral (hogp). esp32-bt's link.c (UART to RP2040-A) is replaced by km_glue.c.
 if(CONFIG_KM_PCS_VIA_C3)
-    set(pc_src "pclink.c")
+    set(pc_src "pclink.c" "setup_dev.c")
 else()
     set(pc_src "hogp.c")
 endif()

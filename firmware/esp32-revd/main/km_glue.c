@@ -16,6 +16,9 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "hogp.h"
+#if CONFIG_KM_PCS_VIA_C3
+#include "setup_dev.h"
+#endif
 #include "km_core.h"
 #include "ptr_curves.h"
 #include "nvs.h"
@@ -41,9 +44,30 @@ typedef struct {
     uint8_t wheel_rel[2];  // 1: wheel and pan in the relative mouse report instead of the absolute one
     uint16_t w[2], h[2];
     int8_t pc2_side;       // +1: PC 2 is to the right of PC 1
+    uint8_t swap_cmd[2];   // 1: swap Alt and GUI (Win) keys, so a PC keyboard's key next to the space bar
+                           // is Cmd on a Mac (on by default with a macOS profile)
+    uint8_t rel_ptr[2];    // 1: relative pointer (see out_abs)
 } glue_cfg_t;
 
-#define CFG_VERSION 1
+typedef struct {  // version 2, before rel_ptr
+    uint8_t version;
+    curve_cfg_t curve[2];
+    uint8_t wheel_rel[2];
+    uint16_t w[2], h[2];
+    int8_t pc2_side;
+    uint8_t swap_cmd[2];
+} glue_cfg_v2_t;
+
+typedef struct {  // version 1, before swap_cmd: read and carried over
+    uint8_t version;
+    curve_cfg_t curve[2];
+    uint8_t wheel_rel[2];
+    uint16_t w[2], h[2];
+    int8_t pc2_side;
+} glue_cfg_v1_t;
+
+#define CFG_VERSION 3
+static bool is_mac(uint8_t kind) { return kind == CURVE_MAC_TABLE || kind == CURVE_MAC_PARAM; }
 static glue_cfg_t s_cfg;
 static curve_state_t s_st[2];
 static uint8_t s_st_pc = 0xFF;
@@ -69,7 +93,25 @@ static void cfg_load(void) {
     glue_cfg_t c;
     size_t n = sizeof(c);
     if (nvs_open("glue", NVS_READONLY, &h) != ESP_OK) return;
-    if (nvs_get_blob(h, "cfg", &c, &n) == ESP_OK && n == sizeof(c) && c.version == CFG_VERSION) s_cfg = c;
+    glue_cfg_v2_t c2;
+    size_t n2 = sizeof(c2);
+    if (nvs_get_blob(h, "cfg", &c, &n) == ESP_OK && n == sizeof(c) && c.version == CFG_VERSION) {
+        s_cfg = c;
+    } else if (nvs_get_blob(h, "cfg", &c2, &n2) == ESP_OK && n2 == sizeof(c2) && c2.version == 2) {
+        memcpy(&s_cfg, &c2, sizeof(c2));  // same layout up to rel_ptr
+        s_cfg.version = CFG_VERSION;
+    } else {
+        glue_cfg_v1_t o;
+        n = sizeof(o);
+        if (nvs_get_blob(h, "cfg", &o, &n) == ESP_OK && n == sizeof(o) && o.version == 1) {
+            memcpy(s_cfg.curve, o.curve, sizeof(o.curve));
+            memcpy(s_cfg.wheel_rel, o.wheel_rel, sizeof(o.wheel_rel));
+            memcpy(s_cfg.w, o.w, sizeof(o.w));
+            memcpy(s_cfg.h, o.h, sizeof(o.h));
+            s_cfg.pc2_side = o.pc2_side;
+            for (int i = 0; i < 2; i++) s_cfg.swap_cmd[i] = is_mac(o.curve[i].kind);
+        }
+    }
     nvs_close(h);
 }
 
@@ -80,6 +122,14 @@ static void cfg_save(void) {
     nvs_commit(h);
     nvs_close(h);
 }
+
+/* Relative pointer, for a Mac with more than one screen: macOS puts an absolute pointer on the main
+   display only. The PC then gets the mouse's own movement and runs its own acceleration, and km_core
+   keeps estimating where the cursor is with the same curve (the one that made the absolute pointer
+   feel native), for edge switching. The estimate drifts, but both it and the real cursor stop at the
+   desktop's edges, so they meet again whenever the cursor reaches one. */
+static int16_t s_raw_dx, s_raw_dy;   // this report's movement before ptr_scale
+static bool s_enter[2];              // just switched to this PC: pin its cursor to the entry edge
 
 static void ptr_scale(int16_t *dx, int16_t *dy) {
     if (!*dx && !*dy) return;
@@ -131,10 +181,12 @@ static void speed_step(curve_cfg_t *c, int dir) {
 
 static void print_pc(int i) {
     const curve_cfg_t *c = &s_cfg.curve[i];
-    printf("PC %d%s: %-18s speed %.4g%s, screen %ux%u, wheel in the %s report\n", i + 1,
+    printf("PC %d%s: %-18s speed %.4g%s, screen %ux%u, wheel in the %s report%s\n", i + 1,
            i == km_core_active() ? " (active)" : "", curve_name(c->kind), c->speed,
            c->kind == CURVE_SIMPLE ? "" : (c->kind == CURVE_LIBINPUT ? " (-1..1)" : c->kind == CURVE_WINDOWS ? " (x)" : " (0..3)"),
-           s_cfg.w[i], s_cfg.h[i], s_cfg.wheel_rel[i] ? "relative" : "absolute");
+           s_cfg.w[i], s_cfg.h[i], s_cfg.wheel_rel[i] ? "relative" : "absolute",
+           s_cfg.swap_cmd[i] ? ", Alt/Win keys swapped (Option/Cmd)" : "");
+    if (s_cfg.rel_ptr[i]) printf("      relative pointer: the PC accelerates it, the switch estimates where it is\n");
     printf("      px per count at 0.25 / 1 / 3 / 8 counts/ms (8 ms reports): %.2f %.2f %.2f %.2f\n",
            curve_gain(c, 0.25, 8), curve_gain(c, 1, 8), curve_gain(c, 3, 8), curve_gain(c, 8, 8));
 }
@@ -177,8 +229,10 @@ bool km_glue_cmd(const char *line) {
     case 'o': {  // profile: o = next one, o<pc> <linux|mac|macp|win|simple>
         uint8_t k = *a ? kind_by_name(a) : (uint8_t)((cv->kind + 1) % CURVE_KINDS);
         if (k == 0xFF) { printf("profiles: linux mac macp win simple\n"); save = false; break; }
+        if (*a && k == cv->kind) { save = false; break; }  // same OS again (e.g. the setup page): keep its speed
         curve_default(cv, k);
         curve_reset(&s_st[pc]);
+        s_cfg.swap_cmd[pc] = is_mac(k);  // a Mac wants Cmd next to the space bar
         break;
     }
     case 'S': {  // exact speed: S<pc> <value>
@@ -188,6 +242,13 @@ bool km_glue_cmd(const char *line) {
         break;
     }
     case 'W': s_cfg.wheel_rel[pc] ^= 1; break;
+    case 'K': s_cfg.swap_cmd[pc] ^= 1; break;  // K<pc>: swap Alt and Win/Cmd on that PC (or not)
+    case 'R':  // R<pc>: relative pointer on that PC (or not); R<pc> rel / R<pc> abs sets it
+        if (!strncmp(a, "rel", 3)) s_cfg.rel_ptr[pc] = 1;
+        else if (!strncmp(a, "abs", 3)) s_cfg.rel_ptr[pc] = 0;
+        else s_cfg.rel_ptr[pc] ^= 1;
+        s_enter[pc] = true;
+        break;
     case 'L': {  // L = show, L<pc> <w>x<h>, L< / L> = PC 2 left / right of PC 1
         unsigned w, h;
         if (*a == '<' || *a == '>') {
@@ -221,6 +282,7 @@ void km_glue_setup(int pc, const char *line) {
     if (!strncmp(line, "os ", 3)) snprintf(cmd, sizeof(cmd), "o%d %s", pc + 1, a);
     else if (!strncmp(line, "screen ", 7)) snprintf(cmd, sizeof(cmd), "L%d %s", pc + 1, a);
     else if (!strncmp(line, "speed ", 6)) snprintf(cmd, sizeof(cmd), "S%d %s", pc + 1, a);
+    else if (!strncmp(line, "pointer ", 8)) snprintf(cmd, sizeof(cmd), "R%d %s", pc + 1, a);
     else if (!strncmp(line, "other ", 6)) {
         bool right = !strncmp(a, "right", 5);  // PC 1 says PC 2 is right -> L>; PC 2 says PC 1 is right -> L<
         snprintf(cmd, sizeof(cmd), "L%c", (pc == 0) == right ? '>' : '<');
@@ -229,8 +291,46 @@ void km_glue_setup(int pc, const char *line) {
 }
 
 /* ------------------------------------------------------------ km_core -> PCs (hogp) */
-static void out_kbd(uint8_t pc, uint8_t mods, const uint8_t keys[6]) { hogp_kbd(pc, mods, keys); }
+// Alt <-> GUI (Win/Cmd), left and right, in the modifier byte and in case the keyboard also lists them
+// as keys (0xE2/0xE3 left Alt/GUI, 0xE6/0xE7 right).
+static uint8_t swap_alt_gui(uint8_t m) {
+    return (uint8_t)((m & 0x33) | ((m & 0x44) << 1) | ((m & 0x88) >> 1));
+}
+
+static void out_kbd(uint8_t pc, uint8_t mods, const uint8_t keys[6]) {
+    if (pc < 2 && s_cfg.swap_cmd[pc]) {
+        uint8_t k[6];
+        for (int i = 0; i < 6; i++) {
+            uint8_t c = keys[i];
+            k[i] = c == 0xE2 ? 0xE3 : c == 0xE3 ? 0xE2 : c == 0xE6 ? 0xE7 : c == 0xE7 ? 0xE6 : c;
+        }
+        hogp_kbd(pc, swap_alt_gui(mods), k);
+        return;
+    }
+    hogp_kbd(pc, mods, keys);
+}
+static void out_rel_split(uint8_t pc, uint8_t b, int32_t dx, int32_t dy, int8_t w, int8_t p) {
+    do {
+        int8_t cx = dx > 127 ? 127 : dx < -127 ? -127 : (int8_t)dx;
+        int8_t cy = dy > 127 ? 127 : dy < -127 ? -127 : (int8_t)dy;
+        hogp_rel(pc, b, cx, cy, w, p);
+        dx -= cx; dy -= cy; w = 0; p = 0;
+    } while (dx || dy);
+}
+
 static void out_abs(uint8_t pc, uint8_t b, uint16_t x, uint16_t y, int8_t w, int8_t p) {
+    if (pc < 2 && s_cfg.rel_ptr[pc]) {
+        if (s_enter[pc]) {
+            // Entering: the cursor sits where it was left. Push it hard against the edge it comes in
+            // by; that edge is where km_core put its estimate.
+            s_enter[pc] = false;
+            int8_t d = x < 16384 ? -127 : 127;  // absolute range 0..32767
+            for (int i = 0; i < 40; i++) hogp_rel(pc, 0, d, 0, 0, 0);
+        }
+        out_rel_split(pc, b, s_raw_dx, s_raw_dy, w, p);
+        s_raw_dx = s_raw_dy = 0;
+        return;
+    }
     if (pc < 2 && s_cfg.wheel_rel[pc] && (w || p)) {  // no buttons in it: those stay with the absolute mouse
         hogp_rel(pc, 0, 0, 0, w, p);
         w = p = 0;
@@ -247,13 +347,124 @@ static void out_switch(uint8_t pc) {
     hogp_kbd(other, 0, none);
     hogp_consumer(other, 0);
     hogp_rel(other, 0, 0, 0, 0, 0);
+    s_enter[pc] = true;
+    s_raw_dx = s_raw_dy = 0;
     ESP_LOGI(TAG, "active: PC %d", pc + 1);
+}
+
+// ---------------------------------------------------------------- Right Ctrl + S: open the setup page
+// The switch is the PC's keyboard, so it opens the browser and types the page's address itself, by
+// the PC's OS profile. The address carries the PC number, OS and side, so the page asks nothing and
+// offers only this PC's "Edge KM" device. Typed as a US layout.
+#define SETUP_URL "https://moemenmostafa.github.io/edge-km-setup/"
+#define M_SHIFT 0x02
+#define M_ALT 0x04
+#define M_GUI 0x08
+
+// Pressed like a person: modifier down, key down, key up, modifier up. Modifier and key in one report
+// seemed to open Siri instead of Spotlight on a Mac (Cmd+Space).
+static void tap(uint8_t pc, uint8_t mods, uint8_t code) {
+    uint8_t k[6] = {code}, none[6] = {0};
+    if (mods) {
+        hogp_kbd(pc, mods, none);
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    hogp_kbd(pc, mods, k);
+    vTaskDelay(pdMS_TO_TICKS(20));
+    hogp_kbd(pc, mods, none);
+    vTaskDelay(pdMS_TO_TICKS(mods ? 30 : 15));
+    if (mods) {
+        hogp_kbd(pc, 0, none);
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+}
+
+static volatile bool s_setup_busy;  // one setup page at a time: repeated presses would type over each other
+
+static bool usage_of(char c, uint8_t *mods, uint8_t *code) {
+    static const char SHIFTED_DIGITS[] = ")!@#$%^&*(";
+    *mods = 0;
+    if (c >= 'a' && c <= 'z') { *code = 0x04 + (c - 'a'); return true; }
+    if (c >= 'A' && c <= 'Z') { *mods = M_SHIFT; *code = 0x04 + (c - 'A'); return true; }
+    if (c >= '1' && c <= '9') { *code = 0x1E + (c - '1'); return true; }
+    if (c == '0') { *code = 0x27; return true; }
+    for (int i = 0; i < 10; i++)
+        if (c == SHIFTED_DIGITS[i]) { *mods = M_SHIFT; *code = i == 0 ? 0x27 : 0x1E + (i - 1); return true; }
+    switch (c) {
+    case ' ': *code = 0x2C; return true;
+    case '-': *code = 0x2D; return true;
+    case '_': *mods = M_SHIFT; *code = 0x2D; return true;
+    case '=': *code = 0x2E; return true;
+    case '.': *code = 0x37; return true;
+    case '/': *code = 0x38; return true;
+    case '?': *mods = M_SHIFT; *code = 0x38; return true;
+    case ':': *mods = M_SHIFT; *code = 0x33; return true;
+    case ',': *code = 0x36; return true;
+    }
+    return false;
+}
+
+static void type_str(uint8_t pc, const char *t) {
+    for (; *t; t++) {
+        uint8_t m, k;
+        if (usage_of(*t, &m, &k)) tap(pc, m, k);
+    }
+}
+
+static void setup_task(void *arg) {
+    uint8_t pc = (uint8_t)(intptr_t)arg;
+    uint8_t kind = s_cfg.curve[pc].kind;
+    vTaskDelay(pdMS_TO_TICKS(700));  // let go of Right Ctrl + S first
+    char url[112];
+    const char *os = kind == CURVE_LIBINPUT ? "linux" : is_mac(kind) ? "mac" : kind == CURVE_WINDOWS ? "win" : "other";
+    bool other_right = (pc == 0) == (s_cfg.pc2_side > 0);  // where the other PC's screen is, seen from this one
+    snprintf(url, sizeof(url), SETUP_URL "?pc=%d&os=%s&other=%s", pc + 1, os, other_right ? "right" : "left");
+    ESP_LOGI(TAG, "PC %d (%s): opening %s", pc + 1, os, url);
+    const uint8_t ENTER = 0x28;
+    if (is_mac(kind)) {
+        tap(pc, M_GUI, 0x2C);  // Cmd+Space: Spotlight
+        vTaskDelay(pdMS_TO_TICKS(700));
+        type_str(pc, "Google Chrome");
+        vTaskDelay(pdMS_TO_TICKS(400));
+        tap(pc, 0, ENTER);
+        vTaskDelay(pdMS_TO_TICKS(2000));
+        tap(pc, M_GUI, 0x17);  // Cmd+T: new tab, address bar focused
+        vTaskDelay(pdMS_TO_TICKS(500));
+        type_str(pc, url);
+    } else if (kind == CURVE_WINDOWS) {
+        tap(pc, M_GUI, 0x15);  // Win+R: Run
+        vTaskDelay(pdMS_TO_TICKS(800));
+        type_str(pc, "msedge ");
+        type_str(pc, url);
+    } else {
+        tap(pc, M_ALT, 0x3B);  // Alt+F2: run a command (GNOME, KDE)
+        vTaskDelay(pdMS_TO_TICKS(900));
+        type_str(pc, "google-chrome ");
+        type_str(pc, url);
+    }
+    vTaskDelay(pdMS_TO_TICKS(200));
+    tap(pc, 0, ENTER);
+    s_setup_busy = false;
+    vTaskDelete(NULL);
+}
+
+void km_glue_open_setup(void) {
+    // "Edge KM setup" shows up for the page to connect to, for 3 minutes
+#if CONFIG_KM_PCS_VIA_C3
+    setup_dev_window(180);
+#else
+    hogp_setup_window(180);
+#endif
+    if (s_setup_busy) return;
+    s_setup_busy = true;
+    xTaskCreate(setup_task, "setup", 3072, (void *)(intptr_t)km_core_active(), 4, NULL);
 }
 
 static void out_action(km_action_t a) {
     switch (a) {
     case KM_ACT_PAIR: bt_hid_request_pair(); break;
     case KM_ACT_FORGET: bt_hid_request_forget(); break;
+    case KM_ACT_SETUP: km_glue_open_setup(); break;
     default: break;
     }
 }
@@ -282,6 +493,8 @@ void link_send(uint8_t type, const void *payload, uint8_t len) {
     case KM_T_MOUSE:
         if (len >= 8) {
             int16_t dx = km_get16s(&p[2]), dy = km_get16s(&p[4]);
+            s_raw_dx = dx;
+            s_raw_dy = dy;
             if (!km_core_game()) ptr_scale(&dx, &dy);
             km_core_mouse(p[0], p[1], dx, dy, (int8_t)p[6], (int8_t)p[7]);
         }

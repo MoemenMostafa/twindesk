@@ -186,6 +186,14 @@ static void test_core(void) {
     CHECK(o.keys[0] == 0);
     km_core_kbd(0x02, 0, none, 4100);
 
+    // Right Ctrl + S opens the setup page, and S is not typed
+    uint8_t ks[6] = {0x16};
+    km_core_kbd(0x02, 0x10, none, 4200);
+    km_core_kbd(0x02, 0x10, ks, 4250);
+    CHECK(o.act == KM_ACT_SETUP);
+    CHECK(o.keys[0] == 0);
+    km_core_kbd(0x02, 0, none, 4300);
+
     // game mode sends relative movement and never switches
     km_core_set_game(true);
     int before = o.rel;

@@ -30,6 +30,7 @@ typedef enum {
     KM_ACT_GAME_OFF = 4,
     KM_ACT_LOCK_ON = 5,
     KM_ACT_LOCK_OFF = 6,
+    KM_ACT_SETUP = 7,       // Right Ctrl + S: open the setup page on the active PC
 } km_action_t;
 
 typedef struct {

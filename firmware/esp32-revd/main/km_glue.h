@@ -11,3 +11,4 @@ uint8_t km_glue_bt_state(void); // km_bt_state_t of the keyboard/mouse side
 bool km_glue_cmd(const char *line);  // per-PC profile, speed, screen, wheel (main.c help)
 void km_glue_setup(int pc, const char *line);  // a line from the setup page: os, screen, other, speed
 void km_glue_print(void);            // per-PC setup and mouse report gaps
+void km_glue_open_setup(void);       // Right Ctrl + S: type the setup page address into the active PC

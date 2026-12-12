@@ -159,7 +159,8 @@ static const esp_gatts_attr_db_t dis_db[D_NB] = {
 
 // Setup service for the one-time setup page (Web Bluetooth). One characteristic: a PC writes one text
 // line at a time ("os mac", "screen 1920x1080", "other right", "speed 2"); reading it gives "PC 1" or
-// "PC 2", the slot that PC is on. Service e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e01, characteristic ...02.
+// "PC 2", the slot that PC is on. The page reaches it through the "Edge KM setup" device (below), so it
+// needs no encryption; writes count only from that device or from a PC's encrypted link. Service e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e01, characteristic ...02.
 static const uint8_t UUID_SETUP_SVC[16] = {0x01, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
 static const uint8_t UUID_SETUP_CHR[16] = {0x02, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
 static uint8_t setup_val[48];
@@ -167,7 +168,8 @@ enum { S_SVC, S_VAL_C, S_VAL, S_NB };
 static const esp_gatts_attr_db_t setup_db[S_NB] = {
     [S_SVC] = {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, (uint8_t *)&UUID_PRI, ESP_GATT_PERM_READ, 16, 16, (uint8_t *)UUID_SETUP_SVC}},
     [S_VAL_C] = CHR(P_RWW),
-    [S_VAL] = {{ESP_GATT_RSP_BY_APP}, {ESP_UUID_LEN_128, (uint8_t *)UUID_SETUP_CHR, ENC_RW, sizeof(setup_val), 0, setup_val}},
+    [S_VAL] = {{ESP_GATT_RSP_BY_APP}, {ESP_UUID_LEN_128, (uint8_t *)UUID_SETUP_CHR, ESP_GATT_PERM_READ | ESP_GATT_PERM_WRITE,
+               sizeof(setup_val), 0, setup_val}},
 };
 
 static uint16_t hid_h[H_NB], abs_h[A_NB], set_h[S_NB];
@@ -251,6 +253,19 @@ static int s_ab_ready;  // sets configured (params, address, data)
 typedef struct { bool valid; uint16_t handle; int inst; } ab_term_t;
 static ab_term_t s_term[4];
 static struct { bool valid; uint16_t handle, conn_id, interval; esp_bd_addr_t bda; } s_pend[4];
+
+/* "Edge KM setup": a third advertising set, on for a few minutes after Right Ctrl + S. macOS refuses
+   Chrome a connection to a device it holds as a keyboard ("Unsupported device"), and swallows reports
+   sent through the keyboard link, so the setup page connects to this device instead: its own address,
+   no pairing. The page's first line says which PC it is on ("pc 2"). */
+#define SETUP_INST HOGP_HOSTS
+#define SETUP_NAME DEVICE_NAME " setup"
+static bool s_setup_adv_on;
+static int64_t s_setup_until;                     // window end, esp_timer time; 0 = closed
+static bool s_setup_conn;                         // a setup page is connected
+static uint16_t s_setup_cid;
+static int s_setup_pc = -1;                       // slot named by the page's "pc N" line
+static esp_timer_handle_t s_setup_tmr;
 #else
 #define HOGP_AB 0
 #endif
@@ -262,6 +277,10 @@ static int free_slots(void) {
 }
 
 #if HOGP_AB
+static void ab_stop(int i) {
+    uint8_t inst = (uint8_t)i;
+    esp_ble_gap_ext_adv_stop(1, &inst);
+}
 static void ab_start(int i) {
     esp_ble_gap_ext_adv_t a = {.instance = (uint8_t)i, .duration = 0, .max_events = 0};
     esp_ble_gap_ext_adv_start(1, &a);
@@ -271,14 +290,14 @@ static void ab_start(int i) {
 // Advertise while a slot is free; bonded PCs reconnect to the same advertising.
 static void adv_update(void) {
 #if HOGP_AB
-    if (s_ab_ready < HOGP_HOSTS) return;
+    if (s_ab_ready < HOGP_HOSTS + 1) return;
     for (int i = 0; i < HOGP_HOSTS; i++) {
         if (!s_host[i].used && !s_ab_on[i]) ab_start(i);
-        else if (s_host[i].used && s_ab_on[i]) {
-            uint8_t inst = (uint8_t)i;
-            esp_ble_gap_ext_adv_stop(1, &inst);
-        }
+        else if (s_host[i].used && s_ab_on[i]) ab_stop(i);
     }
+    bool setup = s_setup_until && esp_timer_get_time() < s_setup_until && !s_setup_conn;
+    if (setup && !s_setup_adv_on) ab_start(SETUP_INST);
+    else if (!setup && s_setup_adv_on) ab_stop(SETUP_INST);
     return;
 #endif
     if (!s_adv_ready) return;
@@ -339,6 +358,9 @@ static void owner_clear(const uint8_t *bda) {
 }
 
 static void host_connected(int i, uint16_t conn_id, uint16_t interval, const uint8_t *bda);
+#if HOGP_AB
+static void set_connected(int inst, uint16_t conn_id, uint16_t interval, const uint8_t *bda);
+#endif
 
 static int slot_by_conn(uint16_t conn_id) {
     for (int i = 0; i < HOGP_HOSTS; i++)
@@ -371,7 +393,7 @@ void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
             ESP_LOGE(TAG, "advertising set %d address failed: 0x%x", p->ext_adv_set_rand_addr.instance, p->ext_adv_set_rand_addr.status);
         break;
     case ESP_GAP_BLE_EXT_ADV_DATA_SET_COMPLETE_EVT:
-        if (++s_ab_ready == HOGP_HOSTS) adv_update();
+        if (++s_ab_ready == HOGP_HOSTS + 1) adv_update();
         break;
     case ESP_GAP_BLE_EXT_ADV_START_COMPLETE_EVT:
         // adv_kick() repeats starts; only log changes
@@ -381,18 +403,28 @@ void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
                 if (i < HOGP_HOSTS && !s_ab_on[i]) {
                     s_ab_on[i] = true;
                     ESP_LOGI(TAG, "advertising as \"%s\"", AB_NAME[i]);
+                } else if (i == SETUP_INST && !s_setup_adv_on) {
+                    s_setup_adv_on = true;
+                    ESP_LOGI(TAG, "advertising as \"%s\"", SETUP_NAME);
                 }
             }
         }
         break;
     case ESP_GAP_BLE_EXT_ADV_STOP_COMPLETE_EVT:
-        for (int k = 0; k < p->ext_adv_stop.instance_num; k++)
-            if (p->ext_adv_stop.instance[k] < HOGP_HOSTS) s_ab_on[p->ext_adv_stop.instance[k]] = false;
+        for (int k = 0; k < p->ext_adv_stop.instance_num; k++) {
+            int i = p->ext_adv_stop.instance[k];
+            if (i < HOGP_HOSTS) s_ab_on[i] = false;
+            else if (i == SETUP_INST && s_setup_adv_on) {
+                s_setup_adv_on = false;
+                ESP_LOGI(TAG, "\"%s\" hidden", SETUP_NAME);
+            }
+        }
         break;
     case ESP_GAP_BLE_ADV_TERMINATED_EVT: {
         int inst = p->adv_terminate.adv_instance;
-        if (inst >= HOGP_HOSTS) break;
-        s_ab_on[inst] = false;
+        if (inst > SETUP_INST) break;
+        if (inst == SETUP_INST) s_setup_adv_on = false;
+        else s_ab_on[inst] = false;
         if (p->adv_terminate.status != 0) break;  // ended without a connection
         uint16_t h = p->adv_terminate.conn_idx;
         xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -404,7 +436,7 @@ void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
             esp_bd_addr_t bda;
             memcpy(bda, s_pend[k].bda, 6);
             xSemaphoreGive(s_lock);
-            host_connected(inst, cid, itv, bda);
+            set_connected(inst, cid, itv, bda);
             break;
         }
         for (k = 0; k < 4 && s_term[k].valid; k++) {}
@@ -519,6 +551,49 @@ static void host_connected(int i, uint16_t conn_id, uint16_t interval, const uin
 }
 
 #if HOGP_AB
+// A connection came through advertising set inst: a PC's set, or the setup device.
+static void set_connected(int inst, uint16_t conn_id, uint16_t interval, const uint8_t *bda) {
+    if (inst < HOGP_HOSTS) {
+        host_connected(inst, conn_id, interval, bda);
+        return;
+    }
+    char a[18];
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    s_setup_conn = true;
+    s_setup_cid = conn_id;
+    s_setup_pc = -1;
+    xSemaphoreGive(s_lock);
+    ESP_LOGI(TAG, "setup page connected from %s, conn %d", bda_str(bda, a), conn_id);
+    adv_update();
+}
+
+static void setup_tmr_cb(void *arg) {
+    (void)arg;
+    if (s_setup_until && esp_timer_get_time() >= s_setup_until) {
+        s_setup_until = 0;
+        ESP_LOGI(TAG, "setup window closed");
+    }
+    adv_update();
+}
+#endif
+
+void hogp_setup_window(int secs) {
+#if HOGP_AB
+    if (!s_setup_tmr) {
+        const esp_timer_create_args_t ta = {.callback = setup_tmr_cb, .name = "setup_win"};
+        esp_timer_create(&ta, &s_setup_tmr);
+    }
+    esp_timer_stop(s_setup_tmr);
+    s_setup_until = secs > 0 ? esp_timer_get_time() + (int64_t)secs * 1000000 : 0;
+    ESP_LOGI(TAG, "setup window %s", secs > 0 ? "open" : "closed");
+    if (secs > 0) esp_timer_start_once(s_setup_tmr, (uint64_t)secs * 1000000);
+    adv_update();
+#else
+    (void)secs;
+#endif
+}
+
+#if HOGP_AB
 // Static random address for set i: from the chip's public address, top two bits set (static).
 static void ab_addr(int i, esp_bd_addr_t out) {
     memcpy(out, esp_bt_dev_get_address(), 6);
@@ -527,7 +602,7 @@ static void ab_addr(int i, esp_bd_addr_t out) {
 }
 
 static void ab_setup(void) {
-    for (int i = 0; i < HOGP_HOSTS; i++) {
+    for (int i = 0; i <= SETUP_INST; i++) {
         esp_ble_gap_ext_adv_params_t ep = {
             .type = ESP_BLE_GAP_SET_EXT_ADV_PROP_LEGACY_IND,  // plain adverts every OS understands
             .interval_min = 0x20, .interval_max = 0x40,         // 20-40 ms
@@ -543,11 +618,13 @@ static void ab_setup(void) {
         esp_bd_addr_t ra;
         ab_addr(i, ra);
         uint8_t d[31], n = 0;
-        const char *name = AB_NAME[i];
+        const char *name = i < HOGP_HOSTS ? AB_NAME[i] : SETUP_NAME;
         size_t nl = strlen(name);
         d[n++] = 2; d[n++] = 0x01; d[n++] = 0x06;                                   // flags: LE general, no BR/EDR
-        d[n++] = 3; d[n++] = 0x19; d[n++] = APPEARANCE & 0xFF; d[n++] = APPEARANCE >> 8;
-        d[n++] = 3; d[n++] = 0x03; d[n++] = 0x12; d[n++] = 0x18;                  // HID service
+        if (i < HOGP_HOSTS) {  // the setup device is no keyboard: a PC must not take it for one
+            d[n++] = 3; d[n++] = 0x19; d[n++] = APPEARANCE & 0xFF; d[n++] = APPEARANCE >> 8;
+            d[n++] = 3; d[n++] = 0x03; d[n++] = 0x12; d[n++] = 0x18;              // HID service
+        }
         d[n++] = (uint8_t)(nl + 1); d[n++] = 0x09; memcpy(&d[n], name, nl); n += nl;
         esp_ble_gap_ext_adv_set_params(i, &ep);
         esp_ble_gap_ext_adv_set_rand_addr(i, ra);
@@ -598,7 +675,7 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
             esp_ble_gatts_create_attr_tab(dis_db, gif, D_NB, 2);
         } else if (s_svc_started == 1) {
             s_svc_started++;
-            esp_ble_gatts_create_attr_tab(setup_db, gif, S_NB, 4);  // last: the HID handles don't move
+            esp_ble_gatts_create_attr_tab(setup_db, gif, S_NB, 4);  // after the others: their handles don't move
         } else {
             ESP_LOGI(TAG, "services ready");
         }
@@ -618,7 +695,7 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
                 s_term[k].valid = false;
                 int inst = s_term[k].inst;
                 xSemaphoreGive(s_lock);
-                host_connected(inst, p->connect.conn_id, p->connect.conn_params.interval, p->connect.remote_bda);
+                set_connected(inst, p->connect.conn_id, p->connect.conn_params.interval, p->connect.remote_bda);
                 break;
             }
             for (k = 0; k < 4 && s_pend[k].valid; k++) {}
@@ -647,6 +724,15 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
 #endif
     }
     case ESP_GATTS_DISCONNECT_EVT: {
+#if HOGP_AB
+        if (s_setup_conn && p->disconnect.conn_id == s_setup_cid) {
+            s_setup_conn = false;
+            if (s_setup_pc >= 0) s_setup_until = 0;  // done: hide the setup device again
+            ESP_LOGI(TAG, "setup page disconnected%s", s_setup_pc >= 0 ? ", setup window closed" : "");
+            adv_update();
+            break;
+        }
+#endif
         xSemaphoreTake(s_lock, portMAX_DELAY);
         int i = slot_by_conn(p->disconnect.conn_id);
         if (i >= 0) s_host[i].used = false;
@@ -661,7 +747,8 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
             int i = slot_by_conn(p->read.conn_id);
             esp_gatt_rsp_t r = {0};
             r.attr_value.handle = p->read.handle;
-            r.attr_value.len = (uint16_t)snprintf((char *)r.attr_value.value, sizeof(r.attr_value.value), "PC %d", i + 1);
+            r.attr_value.len = (uint16_t)snprintf((char *)r.attr_value.value, sizeof(r.attr_value.value),
+                                                  i >= 0 ? "PC %d" : "setup", i + 1);
             esp_ble_gatts_send_response(gif, p->read.conn_id, p->read.trans_id, ESP_GATT_OK, &r);
         }
         break;
@@ -678,8 +765,20 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
             uint16_t n = p->write.len < sizeof(setup_val) ? p->write.len : sizeof(setup_val);
             memcpy(line, p->write.value, n);
             line[n] = 0;
-            ESP_LOGI(TAG, "host %d: setup \"%s\"", i, line);
-            if (i >= 0 && s_setup_cb) s_setup_cb(i, line);
+            int pc = i >= 0 && s_host[i].enc ? i : -1;  // a PC's own link: only once encrypted
+#if HOGP_AB
+            if (s_setup_conn && p->write.conn_id == s_setup_cid) {
+                if (!strncmp(line, "pc ", 3)) {
+                    int k = atoi(line + 3) - 1;
+                    s_setup_pc = k >= 0 && k < HOGP_HOSTS ? k : -1;
+                    ESP_LOGI(TAG, "setup page: for PC %d", s_setup_pc + 1);
+                    break;
+                }
+                pc = s_setup_pc;
+            }
+#endif
+            ESP_LOGI(TAG, "host %d: setup \"%s\"", pc, line);
+            if (pc >= 0 && s_setup_cb) s_setup_cb(pc, line);
         } else if (h == hid_h[H_LED] && p->write.len >= 1) {
             if (s_leds_cb) s_leds_cb(i, p->write.value[0] & 0x07);
         } else if (h == hid_h[H_KBD_CCC] || h == abs_h[A_CCC] || h == hid_h[H_REL_CCC] || h == hid_h[H_CON_CCC]) {
@@ -694,6 +793,8 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
             }
             ESP_LOGI(TAG, "host %d: notifications %s on handle %d", i,
                      p->write.len && (p->write.value[0] & 1) ? "on" : "off", h);
+        } else if (i >= 0) {
+            ESP_LOGI(TAG, "host %d: write to handle %d, %d bytes", i, h, p->write.len);
         }
         break;
     }

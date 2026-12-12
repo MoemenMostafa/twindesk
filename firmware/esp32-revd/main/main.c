@@ -22,6 +22,9 @@
 #include "bt_hid.h"
 #include "devices.h"
 #include "hogp.h"
+#if CONFIG_KM_PCS_VIA_C3
+#include "setup_dev.h"
+#endif
 #include "km_core.h"
 #include "km_glue.h"
 #include "link.h"
@@ -89,6 +92,9 @@ void bt_gap_ble_hook(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
     }
 #endif
     hogp_gap_event(e, p);
+#if CONFIG_KM_PCS_VIA_C3
+    setup_dev_gap_event(e, p);
+#endif
 }
 
 #if CONFIG_KM_PCS_VIA_C3
@@ -214,6 +220,9 @@ static void help(void) {
            "  S<n> <v>  exact speed: linux -1..1, mac = `defaults read -g com.apple.mouse.scaling`\n"
            "  L<n> <w>x<h>  screen (whole desktop, logical px / Mac points)   L< / L>  PC 2 left / right\n"
            "  W<n>    wheel in the relative / absolute report   a / z  simple curve acceleration\n"
+           "  K<n>    swap Alt and Win/Cmd on PC n (on by default with a macOS profile)\n"
+           "  R<n>    relative pointer on PC n (a Mac with several screens), R<n> rel / abs\n"
+           "  u       open the setup page on the active PC (= Right Ctrl + S)\n"
            "  D<ms>   pointer smoothing on the C3 (20 = default, 0 = off; until it restarts)\n",
            s_active + 1, devices_count());
 }
@@ -240,12 +249,13 @@ static void console_task(void *arg) {
         case 'q': rate_test(10); break;
         case 'Q': rate_test(8); break;
         case 's': hogp_status(); break;
+        case 'u': km_glue_open_setup(); break;  // same as Right Ctrl + S
         case 'm': case '+': case '-': case 'a': case 'z': {
             char l[2] = {(char)c, 0};
             km_glue_cmd(l);
             break;
         }
-        case 'o': case 'S': case 'L': case 'W': case 'D': {  // the rest of the line is the argument
+        case 'o': case 'S': case 'L': case 'W': case 'K': case 'D': case 'R': {  // the rest of the line is the argument
             char l[40] = {(char)c};
             int n = 1;
             uint8_t ch;
@@ -306,6 +316,9 @@ void app_main(void) {
     ESP_ERROR_CHECK(bt_gap_init());
     link_init(NULL);
     ESP_ERROR_CHECK(km_glue_init());   // km_core + hogp (the two PCs)
+#if CONFIG_KM_PCS_VIA_C3
+    setup_dev_init();                  // "Edge KM setup" for the setup page; not fatal
+#endif
     ESP_ERROR_CHECK(bt_hid_init());    // keyboards and mice: reconnects stored ones
     ESP_LOGI(TAG, "free heap %lu bytes", (unsigned long)esp_get_free_heap_size());
 

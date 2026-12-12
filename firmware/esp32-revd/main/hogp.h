@@ -25,3 +25,4 @@ void hogp_status(void);
 void hogp_forget_all(void);
 void hogp_list_bonds(void);        // numbered list of bonded PCs
 void hogp_forget(int idx);         // forget one PC from that list
+void hogp_setup_window(int secs);  // show the "Edge KM setup" device for the setup page; 0 = hide

@@ -86,6 +86,7 @@ static void on_frame(const km_frame_t *f) {
         case 'd': if (f->len >= 2) hogp_forget(p[1]); break;
         case 'f': hogp_forget_all(); break;
         case 'D': if (f->len >= 2) hogp_smooth(p[1]); break;
+        case 'W': if (f->len >= 2) hogp_setup_window(p[1]); break;
         default: break;
         }
         break;
