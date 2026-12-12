@@ -3,7 +3,7 @@
 if(CONFIG_KM_PCS_VIA_C3)
     set(pc_src "pclink.c" "setup_dev.c")
 else()
-    set(pc_src "hogp.c")
+    set(pc_src "hogp.c" "ptr_track.c")
 endif()
 idf_component_register(
     SRCS "main.c" "${pc_src}" "km_glue.c" "ptr_curves.c"

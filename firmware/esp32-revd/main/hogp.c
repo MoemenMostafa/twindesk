@@ -6,6 +6,7 @@
 // bonded hosts (Windows especially) do not always rewrite the CCCD after a reconnect.
 
 #include "hogp.h"
+#include "ptr_track.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -193,16 +194,20 @@ typedef struct {
     int64_t q_win_start;
     bool abs_pending;       // newest absolute position, waiting for room in the TX queue
     uint8_t abs_rep[7];
-    // smoothing (s_smooth_ms > 0): recent positions on an even timeline, newest last
-    struct { int64_t t; uint16_t x, y; } hist[8];
-    uint8_t hn;
-    int64_t raw_last;       // when the newest position arrived
-    float gap_est;          // usual time between mouse positions, us
+    // smoothing (s_smooth_ms > 0): the pointer timeline (ptr_track.h), of absolute positions or of
+    // relative moves summed up. starved = ran dry while moving, bridged = kept moving through it.
+    ptr_track_t trk;
+    bool rel_mode;                   // the last pointer report was relative
+    int32_t rel_x, rel_y;            // relative moves summed up
+    int32_t rel_sent_x, rel_sent_y;  // how much of them has gone out
+    uint32_t rel_gen;                // bumped when the sums restart (a send in flight then doesn't count)
+    bool push_ok;                    // after an absolute report: +-127 sideways pushes go straight out
     uint8_t buttons;
-    bool out_valid;
-    bool starving;          // smoothing ran past the newest position while the hand was moving
-    uint32_t starved;       // how many times (each = a short stop, then a catch-up jump)
-    uint16_t out_x, out_y;  // last position sent
+    // slow-moment log (slow_check, once a second): counters at the last check, and how long the
+    // link stayed backed up
+    int64_t cong_us;        // when the current backup began
+    uint32_t cong_max_ms;   // longest backup since the last check
+    uint32_t l_sent, l_failed, l_cong, l_starved;
 } host_t;
 
 /* Smoothing. Mouse positions reach us unevenly (measured: 29 % bunched under 8 ms, 9 % late over
@@ -210,6 +215,10 @@ typedef struct {
    send carried 0, 1 or 2 mouse moves: uneven steps, felt as "not smooth", in game mode too. Instead,
    positions are put back on an even timeline (a bunched one is spaced out by ~0.7 of the usual gap)
    and every send carries where the pointer was s_smooth_ms ago, interpolated. Costs that much delay.
+   The mouse also goes quiet for 25-60 ms now and then (~10 % of reports while moving), then sends
+   the held reports at once: the timeline keeps the pointer moving through that, easing off, and
+   never steps it back when the burst arrives (ptr_track.c). Relative moves get the same: summed
+   into a position, smoothed, and sent as the difference, one report per link event.
    Clicks, wheel and pan go out at once, at the position on screen. 0 = off (newest position only). */
 static volatile int s_smooth_ms = 20;  // bridges most late mouse reports; 12 left Mac bursts (D0 = off)
 
@@ -816,6 +825,12 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         xSemaphoreTake(s_lock, portMAX_DELAY);
         int i = slot_by_conn(p->congest.conn_id);
         if (i >= 0) {
+            int64_t now = esp_timer_get_time();
+            if (p->congest.congested && !s_host[i].congested) s_host[i].cong_us = now;
+            if (!p->congest.congested && s_host[i].congested) {
+                uint32_t ms = (uint32_t)((now - s_host[i].cong_us) / 1000);
+                if (ms > s_host[i].cong_max_ms) s_host[i].cong_max_ms = ms;
+            }
             s_host[i].congested = p->congest.congested;
             if (p->congest.congested) s_host[i].congestions++;
         }
@@ -828,15 +843,15 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
 }
 
 /* ------------------------------------------------------------------ reports */
-static void notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t len);
+static bool notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t len);
 static void notify(int host, int idx, const uint8_t *data, uint16_t len) { notify_h(host, hid_h[idx], data, len); }
 
-static void notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t len) {
-    if (host < 0 || host >= HOGP_HOSTS) return;
+static bool notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t len) {
+    if (host < 0 || host >= HOGP_HOSTS) return false;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     host_t h = s_host[host];
     xSemaphoreGive(s_lock);
-    if (!h.used || !h.enc || s_if == ESP_GATT_IF_NONE) return;
+    if (!h.used || !h.enc || s_if == ESP_GATT_IF_NONE) return false;
     esp_err_t err = esp_ble_gatts_send_indicate(s_if, h.conn_id, handle, len, (uint8_t *)data, false);
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (s_host[host].used && s_host[host].conn_id == h.conn_id) {
@@ -844,6 +859,7 @@ static void notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t le
         else s_host[host].failed++;
     }
     xSemaphoreGive(s_lock);
+    return err == ESP_OK;
 }
 
 bool hogp_ready(int host) {
@@ -886,15 +902,23 @@ static bool queue_empty(host_t *h) {
 // never merged: a click inside the wait would be lost.
 static bool abs_plain(const uint8_t *r, uint8_t buttons) { return r[0] == buttons && !r[5] && !r[6]; }
 
-static void hist_push(host_t *h, int64_t t, uint16_t x, uint16_t y) {
-    if (h->hn == 8) {
-        memmove(&h->hist[0], &h->hist[1], 7 * sizeof(h->hist[0]));
-        h->hn = 7;
-    }
-    h->hist[h->hn].t = t;
-    h->hist[h->hn].x = x;
-    h->hist[h->hn].y = y;
-    h->hn++;
+static void rel_reset(host_t *h, bool absolute) {
+    uint32_t starved = h->trk.starved, bridged = h->trk.bridged;  // counters run on (slow_check)
+    ptr_track_reset(&h->trk, absolute);
+    h->trk.starved = starved;
+    h->trk.bridged = bridged;
+    h->rel_x = h->rel_y = h->rel_sent_x = h->rel_sent_y = 0;
+    h->rel_gen++;
+}
+
+// The pointer moved on to `host`: the other PC's timeline ends where the hand last was, with no bridge
+// or taking back arriving there later. Called under s_lock.
+static int s_ptr_host = -1;
+static void ptr_host(int host, int64_t now) {
+    if (host == s_ptr_host) return;
+    s_ptr_host = host;
+    for (int j = 0; j < HOGP_HOSTS; j++)
+        if (j != host) ptr_track_settle(&s_host[j].trk, now);
 }
 
 static void abs_smooth_in(int host, uint8_t buttons, uint16_t x, uint16_t y, int8_t wheel, int8_t pan) {
@@ -906,29 +930,22 @@ static void abs_smooth_in(int host, uint8_t buttons, uint16_t x, uint16_t y, int
         xSemaphoreGive(s_lock);
         return;
     }
-    if (h->gap_est < 4000) h->gap_est = 10000;
-    bool moved = !h->hn || x != h->hist[h->hn - 1].x || y != h->hist[h->hn - 1].y;
-    if (moved) {
-        int64_t gap = now - h->raw_last;
-        if (h->hn && gap > 4000 && gap < 20000) h->gap_est += ((float)gap - h->gap_est) * 0.1f;
-        if (!h->hn || gap > 60000) {  // the hand was still
-            uint16_t ox = h->hn ? h->hist[h->hn - 1].x : x, oy = h->hn ? h->hist[h->hn - 1].y : y;
-            bool far = abs((int)x - ox) + abs((int)y - oy) > 2000;  // a jump (new PC, centre): no glide
-            h->hn = 0;
-            hist_push(h, now - (int64_t)h->gap_est, far ? x : ox, far ? y : oy);
-            hist_push(h, now, x, y);
-        } else {
-            int64_t t = h->hist[h->hn - 1].t + (int64_t)(0.7f * h->gap_est);
-            if (t < now) t = now;
-            if (t > now + 8000) t = now + 8000;
-            hist_push(h, t, x, y);
-        }
-        h->raw_last = now;
+    ptr_host(host, now);
+    // A fresh timeline (first absolute report, or the pointer was relative until now: entering this
+    // PC, placing the cursor at the entry edge) is a jump: it goes out at once, not via the smoothing,
+    // which the next relative report would wipe before it was sent.
+    bool fresh = h->rel_mode || !h->trk.absolute || !h->trk.n;
+    if (h->rel_mode || !h->trk.absolute) {
+        h->rel_mode = false;
+        rel_reset(h, true);
     }
-    bool now_out = buttons != h->buttons || wheel || pan;
+    h->push_ok = true;
+    ptr_track_in(&h->trk, now, x, y);
+    bool now_out = fresh || buttons != h->buttons || wheel || pan;
     h->buttons = buttons;
     if (now_out) {
-        uint16_t ox = h->out_valid ? h->out_x : x, oy = h->out_valid ? h->out_y : y;
+        uint16_t ox = h->trk.out_valid && !fresh ? (uint16_t)h->trk.out_x : x;
+        uint16_t oy = h->trk.out_valid && !fresh ? (uint16_t)h->trk.out_y : y;
         r[0] = buttons; r[1] = (uint8_t)ox; r[2] = (uint8_t)(ox >> 8); r[3] = (uint8_t)oy; r[4] = (uint8_t)(oy >> 8);
         r[5] = (uint8_t)wheel; r[6] = (uint8_t)pan;
     }
@@ -942,33 +959,31 @@ static void abs_smooth_in(int host, uint8_t buttons, uint16_t x, uint16_t y, int
 // Linux's 7.5 ms link, ~40/s on the Mac's 15 ms one; felt jumpy), and a single packet in flight
 // never shows in the free-buffer count, so acknowledgements can't be used to pace either.
 static bool abs_smooth_out(host_t *h, int64_t now, uint8_t r[7]) {
-    if (!h->used || !h->enc || !h->hn || h->congested) return false;
-    int64_t target = now - (int64_t)s_smooth_ms * 1000;
-    uint16_t x, y;
-    int n = h->hn;
-    if (target <= h->hist[0].t) {
-        x = h->hist[0].x; y = h->hist[0].y;
-    } else if (target >= h->hist[n - 1].t) {
-        x = h->hist[n - 1].x; y = h->hist[n - 1].y;
-        if (!h->starving && now - h->raw_last < 60000 && n >= 2 &&
-            (h->hist[n - 1].x != h->hist[n - 2].x || h->hist[n - 1].y != h->hist[n - 2].y)) {
-            h->starving = true;  // still moving, but nothing newer has arrived yet
-            h->starved++;
-        }
-    } else {
-        h->starving = false;
-        int i = 0;
-        while (i < n - 2 && h->hist[i + 1].t <= target) i++;
-        float f = (float)(target - h->hist[i].t) / (float)(h->hist[i + 1].t - h->hist[i].t);
-        x = (uint16_t)(h->hist[i].x + (h->hist[i + 1].x - h->hist[i].x) * f + 0.5f);
-        y = (uint16_t)(h->hist[i].y + (h->hist[i + 1].y - h->hist[i].y) * f + 0.5f);
-    }
-    if (h->out_valid && x == h->out_x && y == h->out_y) return false;
-    h->out_valid = true;
-    h->out_x = x;
-    h->out_y = y;
+    if (!h->used || !h->enc || h->rel_mode || h->congested) return false;
+    int32_t px, py;
+    if (!ptr_track_out(&h->trk, now, (int64_t)s_smooth_ms * 1000, &px, &py)) return false;
+    uint16_t x = (uint16_t)px, y = (uint16_t)py;  // the timeline keeps them within 0..PT_ABS_MAX
     r[0] = h->buttons; r[1] = (uint8_t)x; r[2] = (uint8_t)(x >> 8); r[3] = (uint8_t)y; r[4] = (uint8_t)(y >> 8);
     r[5] = r[6] = 0;
+    return true;
+}
+
+// The same for relative: the next step from what has gone out towards the smoothed sum (at most
+// +-127 per axis, the rest next time). Counted as sent only once the stack takes it (pace_cb).
+static bool rel_smooth_out(host_t *h, int64_t now, uint8_t r[5]) {
+    if (!h->used || !h->enc || !h->rel_mode || h->congested) return false;
+    int32_t x = h->rel_sent_x, y = h->rel_sent_y;
+    ptr_track_out(&h->trk, now, (int64_t)s_smooth_ms * 1000, &x, &y);
+    int32_t sx = h->rel_sent_x, sy = h->rel_sent_y;
+    int8_t dx = ptr_track_rel_step(x, &sx), dy = ptr_track_rel_step(y, &sy);
+    if (!dx && !dy) {
+        // Settled and still: bring the sums back to 0 now and then, long before they could overflow.
+        if (now - h->trk.raw_last > 1000000 && (abs(h->rel_x) > (1 << 24) || abs(h->rel_y) > (1 << 24) ||
+                                                abs(h->rel_sent_x) > (1 << 24) || abs(h->rel_sent_y) > (1 << 24)))
+            rel_reset(h, false);
+        return false;
+    }
+    r[0] = h->buttons; r[1] = (uint8_t)dx; r[2] = (uint8_t)dy; r[3] = r[4] = 0;
     return true;
 }
 
@@ -1060,9 +1075,23 @@ static void pace_cb(void *arg) {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     host_t *h = &s_host[i];
     if (h->abs_pending && (!h->used || !h->enc)) h->abs_pending = false;
-    bool send = s_smooth_ms > 0 && abs_smooth_out(h, esp_timer_get_time(), r);
+    int64_t now = esp_timer_get_time();
+    bool rel = h->rel_mode;
+    uint32_t gen = h->rel_gen;
+    bool send = s_smooth_ms > 0 && (rel ? rel_smooth_out(h, now, r) : abs_smooth_out(h, now, r));
     xSemaphoreGive(s_lock);
-    if (send) notify_h(i, abs_h[A_IN], r, sizeof(r));
+    if (!send) return;
+    if (!rel) {
+        notify_h(i, abs_h[A_IN], r, 7);
+        return;
+    }
+    if (!notify_h(i, hid_h[H_REL], r, 5)) return;  // refused: the same move goes out next time
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    if (h->rel_mode && h->rel_gen == gen) {
+        h->rel_sent_x += (int8_t)r[1];
+        h->rel_sent_y += (int8_t)r[2];
+    }
+    xSemaphoreGive(s_lock);
 }
 
 // Keep each PC's pacing timer running at its link interval (restarted when the interval changes).
@@ -1082,6 +1111,37 @@ static void pace_update(void) {
     }
 }
 
+/* Once a second: one "slow:" line per PC whose link had trouble since the last check (backed up,
+   sends refused, smoothing ran dry). Quiet otherwise, so the log shows when, and on which link,
+   a slow moment happened. */
+static void slow_check(int i) {
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    host_t *h = &s_host[i];
+    if (!h->used) {
+        xSemaphoreGive(s_lock);
+        return;
+    }
+    int64_t now = esp_timer_get_time();
+    uint32_t cong_max = h->cong_max_ms;
+    if (h->congested) {  // still backed up: count it so far
+        uint32_t ms = (uint32_t)((now - h->cong_us) / 1000);
+        if (ms > cong_max) cong_max = ms;
+    }
+    uint32_t sent = h->sent - h->l_sent, failed = h->failed - h->l_failed;
+    uint32_t cong = h->congestions - h->l_cong, starved = h->trk.starved - h->l_starved;
+    bool still = h->congested;
+    h->l_sent = h->sent;
+    h->l_failed = h->failed;
+    h->l_cong = h->congestions;
+    h->l_starved = h->trk.starved;
+    h->cong_max_ms = 0;
+    xSemaphoreGive(s_lock);
+    if (!failed && !cong && !starved && !still) return;
+    ESP_LOGW(TAG, "slow: PC %d link backed up %lu time(s), longest %lu ms%s; %lu of %lu sends refused; smoothing ran dry %lu",
+             i + 1, (unsigned long)cong, (unsigned long)cong_max, still ? " (still)" : "", (unsigned long)failed,
+             (unsigned long)(sent + failed), (unsigned long)starved);
+}
+
 static void abs_task(void *arg) {
     int kick = 0;
     for (;;) {
@@ -1093,6 +1153,8 @@ static void abs_task(void *arg) {
         }
         if (kick % 250 == 0)
             for (int i = 0; i < HOGP_HOSTS; i++) host_check(i);
+        if (kick % 500 == 0)
+            for (int i = 0; i < HOGP_HOSTS; i++) slow_check(i);
         for (int i = 0; i < HOGP_HOSTS; i++) {
             uint8_t r[7];
             bool send = false;
@@ -1113,8 +1175,45 @@ static void abs_task(void *arg) {
 }
 
 void hogp_rel(int host, uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel, int8_t pan) {
+    if (host < 0 || host >= HOGP_HOSTS) return;
     uint8_t r[5] = {buttons, (uint8_t)dx, (uint8_t)dy, (uint8_t)wheel, (uint8_t)pan};
-    notify(host, H_REL, r, sizeof(r));
+    if (s_smooth_ms <= 0) {  // off: each move goes out as it comes
+        notify(host, H_REL, r, sizeof(r));
+        return;
+    }
+    int64_t now = esp_timer_get_time();
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    host_t *h = &s_host[host];
+    bool direct = true;
+    if (!h->used || !h->enc) {
+        direct = false;
+    } else if (!dx && !dy) {
+        // Clicks, wheel, pan, a release: out at once, where the pointer is on screen. With an absolute
+        // pointer (relative wheel only) this leaves the pointer's state alone.
+        if (h->rel_mode) h->buttons = buttons;
+    } else if (h->push_ok && !buttons && !dy && !wheel && !pan && (dx == 127 || dx == -127)) {
+        // Entering this PC: after placing the cursor, km_glue pushes it hard against the entry edge.
+        // Straight out, as before: smoothed it would take 40 link events and swallow the hand's moves.
+    } else {
+        direct = false;
+        h->push_ok = false;
+        ptr_host(host, now);
+        if (!h->rel_mode) {  // the pointer was absolute until now: start a fresh timeline
+            rel_reset(h, false);
+            h->rel_mode = true;
+        }
+        h->rel_x += dx;
+        h->rel_y += dy;
+        ptr_track_in(&h->trk, now, h->rel_x, h->rel_y);
+        bool now_out = buttons != h->buttons || wheel || pan;  // a click or scroll with a move: at once
+        h->buttons = buttons;
+        if (now_out) {
+            r[1] = r[2] = 0;
+            direct = true;
+        }
+    }
+    xSemaphoreGive(s_lock);
+    if (direct) notify(host, H_REL, r, sizeof(r));
 }
 
 void hogp_consumer(int host, uint16_t usage) {
@@ -1148,8 +1247,9 @@ void hogp_status(void) {
                bda_str(copy[i].bda, a), copy[i].conn_id, copy[i].enc ? "encrypted" : "NOT encrypted",
                copy[i].interval * 1.25f, (unsigned long)copy[i].sent, (unsigned long)copy[i].failed,
                (unsigned long)copy[i].merged, (unsigned long)copy[i].congestions);
-        printf("    smoothing %d ms: ran dry %lu times while moving, mouse gap %.1f ms, TX free %d of %d\n", s_smooth_ms,
-               (unsigned long)copy[i].starved, copy[i].gap_est / 1000.0f,
+        printf("    smoothing %d ms (%s): ran dry %lu times while moving, bridged %lu, mouse gap %.1f ms, TX free %d of %d\n",
+               s_smooth_ms, copy[i].rel_mode ? "relative" : "absolute", (unsigned long)copy[i].trk.starved,
+               (unsigned long)copy[i].trk.bridged, copy[i].trk.gap_est / 1000.0f,
                esp_ble_get_cur_sendable_packets_num(copy[i].conn_id), copy[i].q_max);
     }
     int n = esp_ble_get_bond_device_num();

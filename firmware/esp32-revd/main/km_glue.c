@@ -86,6 +86,10 @@ static uint8_t s_st_pc = 0xFF;
 static const uint16_t GAP_EDGES[] = {4, 8, 12, 16, 24, 32, 60};  // ms
 static uint32_t s_gap[8], s_gap_max_ms;
 static int64_t s_last_us;
+// Slow-moment log: mouse reports 24-60 ms apart while moving (the mouse sends every ~10 ms, so at
+// least one went missing on its way in), at most one "slow:" line a second.
+static uint32_t s_late, s_late_max_ms;
+static int64_t s_late_win_us;
 
 static void cfg_default(void) {
     memset(&s_cfg, 0, sizeof(s_cfg));
@@ -167,6 +171,16 @@ static void ptr_scale(int16_t *dx, int16_t *dy) {
         while (b < 7 && gap >= GAP_EDGES[b]) b++;
         s_gap[b]++;
         if (gap > s_gap_max_ms) s_gap_max_ms = gap;
+        if (gap >= 24) {
+            s_late++;
+            if (gap > s_late_max_ms) s_late_max_ms = gap;
+        }
+    }
+    if (t - s_late_win_us >= 1000000) {
+        if (s_late) ESP_LOGW("glue", "slow: %lu mouse report(s) late from the mouse, longest %lu ms", (unsigned long)s_late,
+                             (unsigned long)s_late_max_ms);
+        s_late = s_late_max_ms = 0;
+        s_late_win_us = t;
     }
     uint8_t pc = km_core_active();
     if (pc != s_st_pc) {  // a new PC: its curve starts fresh
