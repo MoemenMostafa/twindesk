@@ -16,6 +16,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "hogp.h"
+#include "os_detect.h"
 #include "km_proto.h"
 #include "nvs_flash.h"
 
@@ -87,6 +88,7 @@ static void on_frame(const km_frame_t *f) {
         case 'f': hogp_forget_all(); break;
         case 'D': if (f->len >= 2) hogp_smooth(p[1]); break;
         case 'W': if (f->len >= 2) hogp_setup_window(p[1]); break;
+        case 'O': os_detect_resend(); break;
         default: break;
         }
         break;
@@ -181,6 +183,7 @@ void app_main(void) {
     ESP_ERROR_CHECK(esp_bluedroid_enable());
     ESP_ERROR_CHECK(esp_ble_gap_register_callback(gap_cb));
     ESP_ERROR_CHECK(hogp_init(on_leds));
+    os_detect_init(on_setup);  // tells each PC's OS, no setup needed
     hogp_set_setup_cb(on_setup);
 
     xTaskCreate(rx_task, "link_rx", 4096, NULL, 6, NULL);

@@ -78,18 +78,21 @@ const guessOs = /mac/i.test(plat) ? 'mac' : /win/i.test(plat) ? 'win' : 'linux';
 // Filled in from the address the switch typed (Right Ctrl + S); a guess otherwise
 $('os').value = OS_NAMES[q.get('os')] ? q.get('os') : guessOs;
 $('other').value = q.get('other') === 'left' ? 'left' : 'right';
+// Not in the address: the switch learns the side from the first push, so send it only if picked here
+let sideKnown = q.get('other') === 'left' || q.get('other') === 'right';
 let desk = { w: screen.width, h: screen.height, n: 1 };
 
 function show() {
   $('who').textContent = `PC ${pc}`;
   $('osname').textContent = OS_NAMES[$('os').value];
   $('desk').textContent = `${desk.w} × ${desk.h}` + (desk.n > 1 ? ` (${desk.n} screens)` : '');
-  $('side').textContent = `to the ${$('other').value}`;
+  $('side').textContent = sideKnown ? `to the ${$('other').value}` : 'learned when you first push the pointer toward it';
   $('macrow').classList.toggle('hide', $('os').value !== 'mac');
 }
 $('pcsel').value = pc;
 $('pcsel').onchange = () => { pc = +$('pcsel').value; show(); };
-$('os').onchange = $('other').onchange = show;
+$('os').onchange = show;
+$('other').onchange = () => { sideKnown = true; show(); };
 show();
 
 function copyButton(text) {
@@ -154,7 +157,8 @@ $('go').onclick = async () => {
     const lines = [`pc ${pc}`, `os ${$('os').value}`];
     const sp = parseFloat($('speed').value);
     if ($('os').value === 'mac' && !isNaN(sp)) lines.push(`speed ${sp}`);
-    lines.push(`screen ${desk.w}x${desk.h}`, `other ${$('other').value}`);
+    lines.push(`screen ${desk.w}x${desk.h}`);
+    if (sideKnown) lines.push(`other ${$('other').value}`);
     for (const l of lines) await send(l);
     await done();
     $('who').textContent = who;

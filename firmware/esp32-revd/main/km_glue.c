@@ -43,11 +43,22 @@ typedef struct {
     curve_cfg_t curve[2];
     uint8_t wheel_rel[2];  // 1: wheel and pan in the relative mouse report instead of the absolute one
     uint16_t w[2], h[2];
-    int8_t pc2_side;       // +1: PC 2 is to the right of PC 1
+    int8_t pc2_side;       // +1: PC 2 is to the right of PC 1, -1 left, 0 not known yet (learned from the first push)
     uint8_t swap_cmd[2];   // 1: swap Alt and GUI (Win) keys, so a PC keyboard's key next to the space bar
                            // is Cmd on a Mac (on by default with a macOS profile)
     uint8_t rel_ptr[2];    // 1: relative pointer (see out_abs)
+    uint8_t os_set[2];     // 1: the OS came from setup or the console, so a detected one ("os mac auto") is ignored
 } glue_cfg_t;
+
+typedef struct {  // version 3, before os_set
+    uint8_t version;
+    curve_cfg_t curve[2];
+    uint8_t wheel_rel[2];
+    uint16_t w[2], h[2];
+    int8_t pc2_side;
+    uint8_t swap_cmd[2];
+    uint8_t rel_ptr[2];
+} glue_cfg_v3_t;
 
 typedef struct {  // version 2, before rel_ptr
     uint8_t version;
@@ -66,7 +77,7 @@ typedef struct {  // version 1, before swap_cmd: read and carried over
     int8_t pc2_side;
 } glue_cfg_v1_t;
 
-#define CFG_VERSION 3
+#define CFG_VERSION 4
 static bool is_mac(uint8_t kind) { return kind == CURVE_MAC_TABLE || kind == CURVE_MAC_PARAM; }
 static glue_cfg_t s_cfg;
 static curve_state_t s_st[2];
@@ -81,10 +92,18 @@ static void cfg_default(void) {
     s_cfg.version = CFG_VERSION;
     for (int i = 0; i < 2; i++) {
         curve_default(&s_cfg.curve[i], CURVE_LIBINPUT);
-        s_cfg.w[i] = 1920;
-        s_cfg.h[i] = 1080;
+        // Until setup tells the real desktop, assume a wide one. With the relative pointer the size only
+        // feeds the switch's estimate of the cursor: a guess too narrow would hand over to the other PC
+        // while the real cursor is still mid-desktop, one too wide costs nothing in normal use (the
+        // estimate and the cursor meet at the edge you came in by, which is also the way back), only
+        // a longer push home after ramming the far edge.
+        s_cfg.w[i] = 7680;
+        s_cfg.h[i] = 1080;  // height: the commonest; it only sets the height the pointer crosses at
+        // Relative pointer: each PC moves and accelerates it like its own mouse, on every screen it
+        // has, whatever their size. Setup (the page or the helper) can still choose absolute.
+        s_cfg.rel_ptr[i] = 1;
     }
-    s_cfg.pc2_side = +1;
+    s_cfg.pc2_side = 0;  // learned from the first push past a side edge
 }
 
 static void cfg_load(void) {
@@ -95,8 +114,15 @@ static void cfg_load(void) {
     if (nvs_open("glue", NVS_READONLY, &h) != ESP_OK) return;
     glue_cfg_v2_t c2;
     size_t n2 = sizeof(c2);
+    glue_cfg_v3_t c3;
+    size_t n3 = sizeof(c3);
     if (nvs_get_blob(h, "cfg", &c, &n) == ESP_OK && n == sizeof(c) && c.version == CFG_VERSION) {
         s_cfg = c;
+    } else if (nvs_get_blob(h, "cfg", &c3, &n3) == ESP_OK && n3 == sizeof(c3) && c3.version == 3) {
+        memcpy(&s_cfg, &c3, sizeof(c3));  // same layout up to os_set
+        s_cfg.version = CFG_VERSION;
+        // an OS other than the default was chosen by someone: keep it; the default may be detected
+        for (int i = 0; i < 2; i++) s_cfg.os_set[i] = s_cfg.curve[i].kind != CURVE_LIBINPUT;
     } else if (nvs_get_blob(h, "cfg", &c2, &n2) == ESP_OK && n2 == sizeof(c2) && c2.version == 2) {
         memcpy(&s_cfg, &c2, sizeof(c2));  // same layout up to rel_ptr
         s_cfg.version = CFG_VERSION;
@@ -186,6 +212,7 @@ static void print_pc(int i) {
            c->kind == CURVE_SIMPLE ? "" : (c->kind == CURVE_LIBINPUT ? " (-1..1)" : c->kind == CURVE_WINDOWS ? " (x)" : " (0..3)"),
            s_cfg.w[i], s_cfg.h[i], s_cfg.wheel_rel[i] ? "relative" : "absolute",
            s_cfg.swap_cmd[i] ? ", Alt/Win keys swapped (Option/Cmd)" : "");
+    printf("      OS %s\n", s_cfg.os_set[i] ? "chosen in setup" : "detected (or the default)");
     if (s_cfg.rel_ptr[i]) printf("      relative pointer: the PC accelerates it, the switch estimates where it is\n");
     printf("      px per count at 0.25 / 1 / 3 / 8 counts/ms (8 ms reports): %.2f %.2f %.2f %.2f\n",
            curve_gain(c, 0.25, 8), curve_gain(c, 1, 8), curve_gain(c, 3, 8), curve_gain(c, 8, 8));
@@ -194,7 +221,8 @@ static void print_pc(int i) {
 void km_glue_print(void) {
     print_pc(0);
     print_pc(1);
-    printf("PC 2 is to the %s of PC 1\n", s_cfg.pc2_side > 0 ? "right" : "left");
+    if (s_cfg.pc2_side) printf("PC 2 is to the %s of PC 1\n", s_cfg.pc2_side > 0 ? "right" : "left");
+    else printf("side of PC 2 not learned yet: push past the left or right edge toward it\n");
     uint32_t n = 0;
     for (int b = 0; b < 8; b++) n += s_gap[b];
     printf("mouse report gaps while moving (%lu): <4 ms %lu, 4-8 %lu, 8-12 %lu, 12-16 %lu, 16-24 %lu, 24-32 %lu, 32-60 %lu; longest %lu ms\n",
@@ -226,10 +254,18 @@ bool km_glue_cmd(const char *line) {
     case '-': speed_step(&s_cfg.curve[act], -1); pc = act; break;
     case 'a': s_cfg.curve[act].accel += 0.25f; pc = act; break;
     case 'z': s_cfg.curve[act].accel = s_cfg.curve[act].accel > 0.25f ? s_cfg.curve[act].accel - 0.25f : 0; pc = act; break;
-    case 'o': {  // profile: o = next one, o<pc> <linux|mac|macp|win|simple>
+    case 'o': {  // profile: o = next one, o<pc> <linux|mac|macp|win|simple> [auto]
+        // "auto": detected by the C3 from the PC's link; only used while nobody chose this PC's OS
+        bool detected = strstr(a, " auto") != NULL;
         uint8_t k = *a ? kind_by_name(a) : (uint8_t)((cv->kind + 1) % CURVE_KINDS);
         if (k == 0xFF) { printf("profiles: linux mac macp win simple\n"); save = false; break; }
-        if (*a && k == cv->kind) { save = false; break; }  // same OS again (e.g. the setup page): keep its speed
+        if (detected && s_cfg.os_set[pc]) { save = false; break; }
+        if (*a && k == cv->kind) {  // same OS again (e.g. the setup page): keep its speed
+            save = !detected && !s_cfg.os_set[pc];
+            if (save) s_cfg.os_set[pc] = 1;
+            break;
+        }
+        s_cfg.os_set[pc] = !detected;
         curve_default(cv, k);
         curve_reset(&s_st[pc]);
         s_cfg.swap_cmd[pc] = is_mac(k);  // a Mac wants Cmd next to the space bar
@@ -249,9 +285,22 @@ bool km_glue_cmd(const char *line) {
         else s_cfg.rel_ptr[pc] ^= 1;
         s_enter[pc] = true;
         break;
-    case 'L': {  // L = show, L<pc> <w>x<h>, L< / L> = PC 2 left / right of PC 1
+    case 'N':  // N!: back to a new switch's PC settings (OS, side, screens, pointer); pairings stay
+        if (strcmp(a, "!")) { printf("N! resets the PC settings\n"); save = false; break; }
+        cfg_default();
+        km_core_set_side(0);
+        for (int i = 0; i < 2; i++) {
+            km_core_set_screen((uint8_t)i, s_cfg.w[i], s_cfg.h[i]);
+            curve_reset(&s_st[i]);
+        }
+        hogp_resend_os();  // the C3 tells each PC's detected OS again
+        break;
+    case 'L': {  // L = show, L<pc> <w>x<h>, L< / L> = PC 2 left / right of PC 1, L? = learn it again
         unsigned w, h;
-        if (*a == '<' || *a == '>') {
+        if (*a == '?') {
+            s_cfg.pc2_side = 0;
+            km_core_set_side(0);
+        } else if (*a == '<' || *a == '>') {
             s_cfg.pc2_side = *a == '>' ? +1 : -1;
             km_core_set_side(s_cfg.pc2_side);
         } else if (sscanf(a, "%ux%u", &w, &h) == 2 && w >= 100 && h >= 100 && w < 30000 && h < 30000) {
@@ -321,9 +370,12 @@ static void out_rel_split(uint8_t pc, uint8_t b, int32_t dx, int32_t dy, int8_t 
 static void out_abs(uint8_t pc, uint8_t b, uint16_t x, uint16_t y, int8_t w, int8_t p) {
     if (pc < 2 && s_cfg.rel_ptr[pc]) {
         if (s_enter[pc]) {
-            // Entering: the cursor sits where it was left. Push it hard against the edge it comes in
-            // by; that edge is where km_core put its estimate.
+            // Entering: the cursor sits where it was left. Place it once with the absolute pointer at
+            // the entry edge and the height it left the other PC at (the PC maps that onto its whole
+            // desktop, or a Mac onto its main display), then push it hard against the entry edge in
+            // case that display isn't the one at the edge. Height stays: the push is sideways only.
             s_enter[pc] = false;
+            hogp_abs(pc, 0, x, y, 0, 0);
             int8_t d = x < 16384 ? -127 : 127;  // absolute range 0..32767
             for (int i = 0; i < 40; i++) hogp_rel(pc, 0, d, 0, 0, 0);
         }
@@ -418,7 +470,9 @@ static void setup_task(void *arg) {
     char url[112];
     const char *os = kind == CURVE_LIBINPUT ? "linux" : is_mac(kind) ? "mac" : kind == CURVE_WINDOWS ? "win" : "other";
     bool other_right = (pc == 0) == (s_cfg.pc2_side > 0);  // where the other PC's screen is, seen from this one
-    snprintf(url, sizeof(url), SETUP_URL "?pc=%d&os=%s&other=%s", pc + 1, os, other_right ? "right" : "left");
+    int n = snprintf(url, sizeof(url), SETUP_URL "?pc=%d&os=%s", pc + 1, os);
+    if (s_cfg.pc2_side && n > 0 && n < (int)sizeof(url))  // not learned yet: the page leaves it alone
+        snprintf(url + n, sizeof(url) - n, "&other=%s", other_right ? "right" : "left");
     ESP_LOGI(TAG, "PC %d (%s): opening %s", pc + 1, os, url);
     const uint8_t ENTER = 0x28;
     if (is_mac(kind)) {
@@ -460,6 +514,13 @@ void km_glue_open_setup(void) {
     xTaskCreate(setup_task, "setup", 3072, (void *)(intptr_t)km_core_active(), 4, NULL);
 }
 
+// Called by km_core (under s_km) when the first push past a side edge taught where PC 2 is.
+static void out_side_learned(int8_t side) {
+    s_cfg.pc2_side = side;
+    cfg_save();
+    ESP_LOGI(TAG, "learned: PC 2 is to the %s of PC 1", side > 0 ? "right" : "left");
+}
+
 static void out_action(km_action_t a) {
     switch (a) {
     case KM_ACT_PAIR: bt_hid_request_pair(); break;
@@ -477,6 +538,7 @@ static const km_out_t OUT = {
     .set_keyboard_leds = out_leds,
     .on_switch = out_switch,
     .on_action = out_action,
+    .on_side_learned = out_side_learned,
 };
 
 /* ------------------------------------------------------------ BT host -> km_core (link.h API) */
@@ -570,5 +632,6 @@ esp_err_t km_glue_init(void) {
     km_core_set_ready(KM_PC1, false);
     km_core_set_ready(KM_PC2, false);
     xTaskCreate(ready_task, "pc_ready", 2560, NULL, 4, NULL);
+    hogp_resend_os();  // PCs the C3 already knows (this chip restarted on its own)
     return ESP_OK;
 }

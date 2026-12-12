@@ -218,10 +218,11 @@ static void help(void) {
            "  m       show the setup       + / -  speed of the active PC's profile\n"
            "  o<n> <linux|mac|macp|win|simple>  OS profile (o alone: next one)\n"
            "  S<n> <v>  exact speed: linux -1..1, mac = `defaults read -g com.apple.mouse.scaling`\n"
-           "  L<n> <w>x<h>  screen (whole desktop, logical px / Mac points)   L< / L>  PC 2 left / right\n"
+           "  L<n> <w>x<h>  screen (whole desktop, logical px / Mac points)   L< / L>  PC 2 left / right, L? learn it\n"
            "  W<n>    wheel in the relative / absolute report   a / z  simple curve acceleration\n"
            "  K<n>    swap Alt and Win/Cmd on PC n (on by default with a macOS profile)\n"
-           "  R<n>    relative pointer on PC n (a Mac with several screens), R<n> rel / abs\n"
+           "  R<n>    relative pointer on PC n (default; abs = the switch places the cursor), R<n> rel / abs\n"
+           "  N!      back to a new switch's PC settings (OS, side, screens, pointer); pairings stay\n"
            "  u       open the setup page on the active PC (= Right Ctrl + S)\n"
            "  D<ms>   pointer smoothing on the C3 (20 = default, 0 = off; until it restarts)\n",
            s_active + 1, devices_count());
@@ -255,7 +256,7 @@ static void console_task(void *arg) {
             km_glue_cmd(l);
             break;
         }
-        case 'o': case 'S': case 'L': case 'W': case 'K': case 'D': case 'R': {  // the rest of the line is the argument
+        case 'o': case 'S': case 'L': case 'W': case 'K': case 'D': case 'R': case 'N': {  // the rest of the line is the argument
             char l[40] = {(char)c};
             int n = 1;
             uint8_t ch;

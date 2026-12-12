@@ -16,7 +16,8 @@
 
 typedef struct {
     uint16_t w[2], h[2];   // screen size in pixels: [0] = PC 1, [1] = PC 2 (whole desktop if several monitors)
-    int8_t pc2_side;       // +1: PC 2 sits to the right of PC 1, -1: to the left
+    int8_t pc2_side;       // +1: PC 2 sits to the right of PC 1, -1: to the left, 0: not known yet
+                           // (then a push past either side edge switches, and teaches the side)
     float speed;           // pixels per mouse count at slow speed
     float accel;           // 0 = none; larger values speed up fast movements
     uint16_t push_px;      // how far past the edge you must push before switching
@@ -41,6 +42,7 @@ typedef struct {
     void (*set_keyboard_leds)(uint8_t leds);   // forward the active PC's Caps/Num/Scroll Lock to keyboards
     void (*on_switch)(uint8_t pc);             // update the PC 1 / PC 2 LEDs
     void (*on_action)(km_action_t a);
+    void (*on_side_learned)(int8_t pc2_side);  // the first push taught where PC 2 is (+1 right, -1 left)
 } km_out_t;
 
 extern const km_layout_t KM_LAYOUT_DEFAULT;
@@ -58,7 +60,7 @@ void km_core_switch(uint8_t pc);                       // manual switch: cursor 
 void km_core_toggle(void);
 void km_core_set_game(bool on);
 void km_core_set_screen(uint8_t pc, uint16_t w, uint16_t h);  // whole desktop of that PC, in its cursor units
-void km_core_set_side(int8_t pc2_side);
+void km_core_set_side(int8_t pc2_side);                // +1, -1, or 0 = learn it from the next push
 
 uint8_t km_core_active(void);
 bool km_core_game(void);

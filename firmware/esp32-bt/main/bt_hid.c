@@ -496,7 +496,17 @@ static void worker_task(void *arg) {
     reconnect_pass(ESP_HID_TRANSPORT_BT);
 #endif
     reconnect_pass(ESP_HID_TRANSPORT_BLE);
+    // Plug and play: while no keyboard or mouse is remembered, look for one in pairing mode by
+    // itself, now and every 30 s, so a new switch needs no button press.
+    const TickType_t AUTO_PAIR = pdMS_TO_TICKS(30000);
+    TickType_t last_auto = xTaskGetTickCount() - AUTO_PAIR;
     for (;;) {
+        if (devices_count() == 0 && !s_pairing && xTaskGetTickCount() - last_auto >= AUTO_PAIR) {
+            ESP_LOGI(TAG, "no keyboard or mouse remembered: looking for one in pairing mode");
+            do_pair();
+            last_auto = xTaskGetTickCount();
+            continue;
+        }
         req_t r;
         if (xQueueReceive(s_q, &r, pdMS_TO_TICKS(CONFIG_KM_BLE_RETRY_MS)) == pdTRUE) {
             if (r == REQ_PAIR) do_pair();

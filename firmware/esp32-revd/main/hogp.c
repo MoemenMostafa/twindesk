@@ -214,6 +214,9 @@ typedef struct {
 static volatile int s_smooth_ms = 20;  // bridges most late mouse reports; 12 left Mac bursts (D0 = off)
 
 static host_t s_host[HOGP_HOSTS];
+
+// Hook for the chip that owns the PC links: a PC's link is now encrypted (bda: its connection address).
+__attribute__((weak)) void hogp_host_secured(int host, const uint8_t *bda) { (void)host; (void)bda; }
 static SemaphoreHandle_t s_lock;
 static hogp_leds_cb_t s_leds_cb;
 static bool s_adv_on, s_adv_ready;
@@ -476,6 +479,13 @@ void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
         xSemaphoreGive(s_lock);
         if (ac->success)
             ESP_LOGI(TAG, "host %d: encrypted, bonded with %s", i, bda_str(ac->bd_addr, a));
+        if (ac->success && i >= 0) {
+            esp_bd_addr_t b;
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            memcpy(b, s_host[i].bda, 6);
+            xSemaphoreGive(s_lock);
+            hogp_host_secured(i, b);
+        }
         else
             ESP_LOGW(TAG, "host %d: pairing failed, reason 0x%x", i, ac->fail_reason);
         break;
@@ -1199,6 +1209,7 @@ void hogp_forget_all(void) {  // the two PCs only; BLE keyboards/mice share the 
 
 /* ------------------------------------------------------------------ init */
 void hogp_set_setup_cb(hogp_setup_cb_t cb) { s_setup_cb = cb; }
+void hogp_resend_os(void) {}  // one chip: no OS detection (yet)
 
 esp_err_t hogp_init(hogp_leds_cb_t leds_cb) {
     s_leds_cb = leds_cb;

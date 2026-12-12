@@ -167,3 +167,4 @@ void hogp_list_bonds(void) { cmd('p', -1); }
 void hogp_forget(int idx) { cmd('d', idx); }
 void hogp_smooth(int ms) { cmd('D', ms < 0 ? 0 : ms > 60 ? 60 : ms); }
 void hogp_setup_window(int secs) { cmd('W', secs < 0 ? 0 : secs > 255 ? 255 : secs); }
+void hogp_resend_os(void) { cmd('O', -1); }

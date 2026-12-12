@@ -210,7 +210,7 @@ void km_core_set_screen(uint8_t pc, uint16_t w, uint16_t h) {
     }
 }
 
-void km_core_set_side(int8_t pc2_side) { s.lay.pc2_side = pc2_side < 0 ? -1 : +1; }
+void km_core_set_side(int8_t pc2_side) { s.lay.pc2_side = pc2_side < 0 ? -1 : pc2_side > 0 ? +1 : 0; }
 
 static void hotkeys(uint8_t old_mods, const uint8_t old_keys[6], uint8_t mods, const uint8_t keys[6], uint32_t now) {
     bool rctrl = mods & MOD_RCTRL, was = old_mods & MOD_RCTRL;
@@ -291,8 +291,9 @@ void km_core_mouse(uint8_t src, uint8_t buttons, int16_t dx, int16_t dy, int8_t 
     if (s.y < 0) s.y = 0;
     if (s.y > h - 1) s.y = h - 1;
 
-    // which edge leads to the other PC?
+    // which edge leads to the other PC? Not known yet: whichever side edge is being pushed
     int8_t toward = (s.active == KM_PC1) ? s.lay.pc2_side : (int8_t)-s.lay.pc2_side;
+    if (!toward) toward = nx < 0 ? -1 : +1;
     float edge = toward > 0 ? w - 1 : 0;
     float past = toward > 0 ? nx - edge : edge - nx;
 
@@ -301,6 +302,10 @@ void km_core_mouse(uint8_t src, uint8_t buttons, int16_t dx, int16_t dy, int8_t 
         uint8_t other = s.active ^ 1;
         bool can = !s.locked && all == 0 && s.ready[other];
         if (can && s.overshoot >= s.lay.push_px) {
+            if (!s.lay.pc2_side) {
+                s.lay.pc2_side = s.active == KM_PC1 ? toward : (int8_t)-toward;
+                if (s.out.on_side_learned) s.out.on_side_learned(s.lay.pc2_side);
+            }
             float frac = h > 1 ? s.y / (h - 1) : 0.5f;
             float ow = s.lay.w[other], oh = s.lay.h[other];
             float enter_x = toward > 0 ? 0 : ow - 1;
