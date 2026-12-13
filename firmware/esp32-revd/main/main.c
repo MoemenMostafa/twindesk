@@ -1,6 +1,6 @@
-// Edge KM Switch rev D, DevKit build (step 3 of firmware/esp32-revd/README.md).
+// Twindesk rev D, DevKit build (step 3 of firmware/esp32-revd/README.md).
 // One ESP32: Bluetooth host for the keyboard and mouse (esp32-bt), switching logic (km_core), and a BLE
-// keyboard + mouse ("Edge KM") to PC 1 and PC 2 at the same time (hogp).
+// keyboard + mouse ("Twindesk") to PC 1 and PC 2 at the same time (hogp).
 // BOOT button: short press switches PC, hold 2 s pairs a keyboard/mouse. The serial console has
 // test commands (? for the list).
 
@@ -25,6 +25,7 @@
 #if CONFIG_KM_PCS_VIA_C3
 #include "setup_dev.h"
 #endif
+#include "status_led.h"
 #include "km_core.h"
 #include "km_glue.h"
 #include "link.h"
@@ -202,11 +203,11 @@ static void rate_test(int period) {
 }
 
 static void help(void) {
-    printf("\nEdge KM rev D. Active PC: %d, %d keyboard/mouse stored\n"
+    printf("\nTwindesk rev D. Active PC: %d, %d keyboard/mouse stored\n"
            "  1 / 2   switch to PC 1 / PC 2 (BOOT: short press toggles, hold 2 s pairs)\n"
            "  P       pair a keyboard/mouse (put it in pairing mode first)   B / C  same, BLE / Classic side only\n"
            "  F       forget all keyboards/mice\n"
-           "  t       type 'hello edge km'\n"
+           "  t       type 'hello twindesk'\n"
            "  c       absolute circle      x  sweep to the right edge\n"
            "  r       relative square      w  scroll wheel\n"
            "  v       volume up (media key)\n"
@@ -241,7 +242,7 @@ static void console_task(void *arg) {
         case 'F': bt_hid_request_forget(); break;
         case '1': select_host(0); break;
         case '2': select_host(1); break;
-        case 't': type_text("hello edge km"); break;
+        case 't': type_text("hello twindesk"); break;
         case 'c': circle(); break;
         case 'x': sweep(); break;
         case 'r': rel_square(); break;
@@ -318,11 +319,12 @@ void app_main(void) {
     link_init(NULL);
     ESP_ERROR_CHECK(km_glue_init());   // km_core + hogp (the two PCs)
 #if CONFIG_KM_PCS_VIA_C3
-    setup_dev_init();                  // "Edge KM setup" for the setup page; not fatal
+    setup_dev_init();                  // "Twindesk setup" for the setup page; not fatal
 #endif
     ESP_ERROR_CHECK(bt_hid_init());    // keyboards and mice: reconnects stored ones
     ESP_LOGI(TAG, "free heap %lu bytes", (unsigned long)esp_get_free_heap_size());
 
     xTaskCreate(console_task, "console", 4096, NULL, 5, NULL);
     xTaskCreate(button_task, "button", 2048, NULL, 5, NULL);
+    status_led_start();
 }

@@ -1,4 +1,4 @@
-# Edge KM Switch
+# Twindesk
 
 A two-PC keyboard and mouse switch. Bluetooth and USB keyboards/mice connect to the box; moving
 the mouse past the edge of one screen hands input to the other PC.
@@ -19,9 +19,9 @@ snap-fit shell.
 | Folder | What's in it |
 |---|---|
 | `firmware/` | ESP32, RP2040-A and RP2040-B firmware, shared protocol/parser, host tests. See `firmware/README.md` |
-| `hardware/easyeda/` | EasyEDA Pro project (folder format `.eprj3`): 3-sheet schematic and the routed PCB. Open `Edge KM Switch A.eprj3` in EasyEDA Pro |
+| `hardware/easyeda/` | EasyEDA Pro project (folder format `.eprj3`): 3-sheet schematic and the routed PCB. Open `Twindesk A.eprj3` in EasyEDA Pro |
 | `schematic/` | Scripts that generated the schematic and placement (`netlist.js` is the source of truth for parts and nets), plus check screenshots |
-| `docs/edge-km-switch.html` | Design page: block diagram, board drawing, breadboard wiring, shell drawings and 3D view |
+| `docs/twindesk.html` | Design page: block diagram, board drawing, breadboard wiring, shell drawings and 3D view |
 
 ## Status
 

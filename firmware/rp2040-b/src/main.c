@@ -1,4 +1,4 @@
-// Edge KM Switch — RP2040-B (PC 2 side)
+// Twindesk — RP2040-B (PC 2 side)
 //
 // Powered by PC 2's USB and isolated from everything else. It only replays the reports that
 // RP2040-A sends over the isolated UART, and reports back PC 2's keyboard LEDs and USB state.

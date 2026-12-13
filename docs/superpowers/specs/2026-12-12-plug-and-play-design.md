@@ -11,7 +11,7 @@ crossing, clipboard, file copy.
 ## The new owner's journey
 
 1. Plug in the switch. With no keyboard/mouse remembered, it looks for one in pairing mode by itself.
-2. On each computer, pair "Edge KM" in Bluetooth settings. It works right away: right modifier keys,
+2. On each computer, pair "Twindesk" in Bluetooth settings. It works right away: right modifier keys,
    every screen, native pointer speed.
 3. Move the pointer toward the other computer and keep pushing: the first crossing teaches the switch
    which side that computer is on.

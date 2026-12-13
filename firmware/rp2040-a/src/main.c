@@ -1,4 +1,4 @@
-// Edge KM Switch — RP2040-A
+// Twindesk — RP2040-A
 //
 //   core 1: PIO-USB host (USB-A ports), ESP32 link, km_core switching logic, link to RP2040-B
 //   core 0: native USB device to PC 1, ESP32 flashing bridge (CDC)

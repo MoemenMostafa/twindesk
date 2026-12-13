@@ -1,4 +1,4 @@
-// Edge KM Switch — the switching logic that runs on RP2040-A.
+// Twindesk — the switching logic that runs on RP2040-A.
 //
 // Merges keyboards and mice from every source (Bluetooth via the ESP32, wired via PIO-USB),
 // tracks the cursor position on the active screen, switches PCs at the screen edge or by hotkey,

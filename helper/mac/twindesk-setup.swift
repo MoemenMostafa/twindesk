@@ -1,8 +1,8 @@
-// Edge KM helper, first test: send this Mac's screens to the switch over the Bluetooth link macOS
-// already has with it (as the "Edge KM" keyboard). Chrome can't use that link ("Unsupported device"),
+// Twindesk helper, first test: send this Mac's screens to the switch over the Bluetooth link macOS
+// already has with it (as the "Twindesk" keyboard). Chrome can't use that link ("Unsupported device"),
 // but a native program can share it: no second connection.
 //
-// Run in Terminal:  swift edgekm-setup.swift [left|right]   (where the other PC's screen is; default left)
+// Run in Terminal:  swift twindesk-setup.swift [left|right]   (where the other PC's screen is; default left)
 import AppKit
 import CoreBluetooth
 import Foundation
@@ -43,9 +43,9 @@ final class Setup: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate {
         case .poweredOn:
             var found = c.retrieveConnectedPeripherals(withServices: [SVC])
             if found.isEmpty {
-                found = c.retrieveConnectedPeripherals(withServices: [HID]).filter { ($0.name ?? "").hasPrefix("Edge KM") }
+                found = c.retrieveConnectedPeripherals(withServices: [HID]).filter { ($0.name ?? "").hasPrefix("Twindesk") }
             }
-            guard let d = found.first else { fail("the switch isn't connected to this Mac (Bluetooth settings: Edge KM B)") }
+            guard let d = found.first else { fail("the switch isn't connected to this Mac (Bluetooth settings: Twindesk B)") }
             print("Found \(d.name ?? "the switch"), connecting over the existing link...")
             dev = d
             d.delegate = self

@@ -1,4 +1,4 @@
-# Edge KM Switch rev D, DevKit test build. Console and logs on the DevKit's USB port (UART0).
+# Twindesk rev D, DevKit test build. Console and logs on the DevKit's USB port (UART0).
 CONFIG_IDF_TARGET="esp32"
 CONFIG_ESPTOOLPY_FLASHSIZE_4MB=y
 # Dual-mode Bluedroid does not fit the default 1 MB app partition

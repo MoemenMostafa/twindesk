@@ -11,7 +11,7 @@ else()
   set(KM_BOARD_ZERO 0)
 endif()
 include($ENV{PICO_SDK_PATH}/external/pico_sdk_import.cmake)
-project(edge_km_a C CXX ASM)
+project(twindesk_a C CXX ASM)
 set(CMAKE_C_STANDARD 11)
 pico_sdk_init()
 
@@ -21,7 +21,7 @@ endif()
 add_subdirectory($ENV{PICO_PIO_USB_PATH} pico_pio_usb)
 
 set(FW ${CMAKE_CURRENT_LIST_DIR}/..)
-add_executable(edge_km_a
+add_executable(twindesk_a
   src/main.c
   src/km_core.c
   ${FW}/common/km_proto.c
@@ -31,9 +31,9 @@ add_executable(edge_km_a
   # TinyUSB's PIO-USB host driver
   ${PICO_TINYUSB_PATH}/src/portable/raspberrypi/pio_usb/hcd_pio_usb.c
 )
-target_include_directories(edge_km_a PRIVATE src ${FW}/common ${FW}/rp2040-common)
-target_compile_definitions(edge_km_a PRIVATE PIO_USB_USE_TINYUSB KM_USB_PRODUCT="Edge KM Switch (PC 1)" KM_BOARD_ZERO=${KM_BOARD_ZERO})
-target_link_libraries(edge_km_a PRIVATE
+target_include_directories(twindesk_a PRIVATE src ${FW}/common ${FW}/rp2040-common)
+target_compile_definitions(twindesk_a PRIVATE PIO_USB_USE_TINYUSB KM_USB_PRODUCT="Twindesk (PC 1)" KM_BOARD_ZERO=${KM_BOARD_ZERO})
+target_link_libraries(twindesk_a PRIVATE
   pico_stdlib pico_multicore pico_unique_id pico_flash hardware_uart
   pico_pio_usb tinyusb_device tinyusb_host tinyusb_board)
-pico_add_extra_outputs(edge_km_a)
+pico_add_extra_outputs(twindesk_a)

@@ -160,9 +160,9 @@ static void ble_gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *par
             uint8_t nlen = 0;
             uint8_t *name = esp_ble_resolve_adv_data(param->scan_rst.ble_adv, ESP_BLE_AD_TYPE_NAME_CMPL, &nlen);
             if (!name) name = esp_ble_resolve_adv_data(param->scan_rst.ble_adv, ESP_BLE_AD_TYPE_NAME_SHORT, &nlen);
-            // Never pair our own PC side (rev D's ESP32-C3 advertises "Edge KM A" / "Edge KM B" as a HID
+            // Never pair our own PC side (rev D's ESP32-C3 advertises "Twindesk PC 1" / "Twindesk PC 2" as a HID
             // keyboard; seen: a BLE-only scan picked it while a PC was away).
-            bool own = name && nlen >= 7 && memcmp(name, "Edge KM", 7) == 0;
+            bool own = name && nlen >= 8 && memcmp(name, "Twindesk", 8) == 0;
             if (ble_is_hid(param) && !own) {
                 ESP_LOGI(TAG, "BLE HID " ESP_BD_ADDR_STR " type %d rssi %d", ESP_BD_ADDR_HEX(param->scan_rst.bda),
                          param->scan_rst.ble_addr_type, param->scan_rst.rssi);
@@ -220,7 +220,7 @@ esp_err_t bt_gap_init(void) {
     // VERIFY: esp_bt_dev_set_device_name() is deprecated from v5.2 (esp_bt_gap_set_device_name /
     // esp_ble_gap_set_device_name); deprecated only warns.
 #if CONFIG_BT_CLASSIC_ENABLED
-    esp_bt_dev_set_device_name("Edge KM Switch");
+    esp_bt_dev_set_device_name("Twindesk");
 
     // Classic: Just Works SSP, legacy PIN 0000, connectable (bonded keyboards reconnect to us) but
     // not discoverable.
@@ -233,7 +233,7 @@ esp_err_t bt_gap_init(void) {
     esp_bt_gap_set_pin(ESP_BT_PIN_TYPE_VARIABLE, 0, pin); // variable: we answer ESP_BT_GAP_PIN_REQ_EVT
     ESP_RETURN_ON_ERROR(esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_NON_DISCOVERABLE), TAG, "scan mode");
 #else
-    esp_ble_gap_set_device_name("Edge KM Switch");
+    esp_ble_gap_set_device_name("Twindesk");
 #endif
 
     // BLE: bonding with Secure Connections, no IO (Just Works), distribute enc + id keys.

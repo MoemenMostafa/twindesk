@@ -90,7 +90,11 @@ static void send_count_if_changed(void) {
     if (send) link_send_status(KM_BT_IDLE, (uint8_t)n);
 }
 
+static volatile bool s_pairing_status;
+bool bt_hid_is_pairing(void) { return s_pairing_status; }
+
 static void send_status_now(uint8_t state) {
+    s_pairing_status = state == KM_BT_PAIRING;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     int n = count_locked();
     if (state == KM_BT_IDLE) s_last_count = n;
@@ -429,6 +433,7 @@ static void do_pair(void) {
     xSemaphoreTake(s_lock, portMAX_DELAY);
     int n = count_locked();
     xSemaphoreGive(s_lock);
+    s_pairing_status = false;  // a status other than PAIRING
     link_send_status(ok ? KM_BT_PAIRED : KM_BT_PAIR_FAIL, (uint8_t)n);
     s_pairing = false;
     send_status_now(KM_BT_IDLE);

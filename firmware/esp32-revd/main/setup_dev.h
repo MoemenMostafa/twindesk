@@ -1,4 +1,4 @@
-// "Edge KM setup": the BLE device the setup page connects to (two-chip build, on the ESP32).
+// "Twindesk setup": the BLE device the setup page connects to (two-chip build, on the ESP32).
 #pragma once
 #include "esp_err.h"
 #include "esp_gap_ble_api.h"

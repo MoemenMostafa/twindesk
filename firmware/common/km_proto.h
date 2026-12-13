@@ -1,4 +1,4 @@
-// Edge KM Switch — UART link protocol shared by the ESP32, RP2040-A and RP2040-B.
+// Twindesk — UART link protocol shared by the ESP32, RP2040-A and RP2040-B.
 //
 // Frame:  0xA5 | type | len | payload[len] | crc8
 //   crc8 covers type, len and payload (polynomial 0x07, init 0x00).

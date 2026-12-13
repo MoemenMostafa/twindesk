@@ -25,7 +25,7 @@
 
 static const char *TAG = "hogp";
 
-#define DEVICE_NAME "Edge KM"
+#define DEVICE_NAME "Twindesk"
 // Keyboard: Linux (BlueZ) shows the input-keyboard icon for it and none for generic HID (0x03C0).
 // Bluetooth carries only this category, never an image, so a custom icon is not possible.
 #define APPEARANCE  0x03C1
@@ -94,7 +94,7 @@ static const uint8_t ref_abs[2] = {0, 1}, ref_rel[2] = {RID_REL, 1}, ref_con[2] 
 static uint8_t batt = 100, ccc_batt[2];
 // PnP ID: vendor ID source 2 (USB), VID 0x1209 / PID 0x0002 (pid.codes test range), version 1.0
 static const uint8_t pnp_id[7] = {0x02, 0x09, 0x12, 0x02, 0x00, 0x00, 0x01};
-static const char manu[] = "Edge KM";
+static const char manu[] = "Twindesk";
 
 #define ENC_R  ESP_GATT_PERM_READ_ENCRYPTED
 #define ENC_RW (ESP_GATT_PERM_READ_ENCRYPTED | ESP_GATT_PERM_WRITE_ENCRYPTED)
@@ -160,7 +160,7 @@ static const esp_gatts_attr_db_t dis_db[D_NB] = {
 
 // Setup service for the one-time setup page (Web Bluetooth). One characteristic: a PC writes one text
 // line at a time ("os mac", "screen 1920x1080", "other right", "speed 2"); reading it gives "PC 1" or
-// "PC 2", the slot that PC is on. The page reaches it through the "Edge KM setup" device (below), so it
+// "PC 2", the slot that PC is on. The page reaches it through the "Twindesk setup" device (below), so it
 // needs no encryption; writes count only from that device or from a PC's encrypted link. Service e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e01, characteristic ...02.
 static const uint8_t UUID_SETUP_SVC[16] = {0x01, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
 static const uint8_t UUID_SETUP_CHR[16] = {0x02, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
@@ -251,13 +251,13 @@ __attribute__((unused)) static esp_ble_adv_data_t adv_data = {
     .flag = ESP_BLE_ADV_FLAG_GEN_DISC | ESP_BLE_ADV_FLAG_BREDR_NOT_SPT,
 };
 
-/* "Edge KM A" / "Edge KM B" (BLE 5 builds, i.e. the ESP32-C3): one advertising set per slot, each
+/* "Twindesk PC 1" / "Twindesk PC 2" (BLE 5 builds, i.e. the ESP32-C3): one advertising set per slot, each
    with its own static random address, so a PC is PC 1 or PC 2 by the name it paired with, not by
    pairing order. We hand out no identity key (IRK/identity address): a PC then keeps the set's own
    address as ours and reconnects to that set. */
 #if CONFIG_BT_BLE_50_FEATURES_SUPPORTED
 #define HOGP_AB 1
-static const char *const AB_NAME[HOGP_HOSTS] = {DEVICE_NAME " A", DEVICE_NAME " B"};
+static const char *const AB_NAME[HOGP_HOSTS] = {DEVICE_NAME " PC 1", DEVICE_NAME " PC 2"};
 static bool s_ab_on[HOGP_HOSTS];
 static int s_ab_ready;  // sets configured (params, address, data)
 // Which set each new connection came through. ADV_TERMINATED (GAP) and CONNECT (GATTS) may come
@@ -266,7 +266,7 @@ typedef struct { bool valid; uint16_t handle; int inst; } ab_term_t;
 static ab_term_t s_term[4];
 static struct { bool valid; uint16_t handle, conn_id, interval; esp_bd_addr_t bda; } s_pend[4];
 
-/* "Edge KM setup": a third advertising set, on for a few minutes after Right Ctrl + S. macOS refuses
+/* "Twindesk setup": a third advertising set, on for a few minutes after Right Ctrl + S. macOS refuses
    Chrome a connection to a device it holds as a keyboard ("Unsupported device"), and swallows reports
    sent through the keyboard link, so the setup page connects to this device instead: its own address,
    no pairing. The page's first line says which PC it is on ("pc 2"). */
@@ -861,6 +861,8 @@ static bool notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t le
     xSemaphoreGive(s_lock);
     return err == ESP_OK;
 }
+
+bool pclink_status_seen(void) { return true; }
 
 bool hogp_ready(int host) {
     if (host < 0 || host >= HOGP_HOSTS) return false;

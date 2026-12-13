@@ -1,4 +1,4 @@
-menu "Edge KM Switch rev D"
+menu "Twindesk rev D"
     config KM_PAIR_SCAN_SECONDS
         int "Pairing scan length for keyboards and mice (s)"
         default 10
@@ -16,4 +16,17 @@ menu "Edge KM Switch rev D"
             Off: this ESP32 is also the BLE keyboard/mouse to the PCs (hogp.c), sharing its radio with the
             keyboard and mouse links; tested 2026-12-11 and a 4th link could not join. On: firmware/c3-revd
             on an ESP32-C3 holds the PC links, and reports go to it over UART2 (pclink.c).
+    config KM_STATUS_LEDS
+        bool "Status LEDs for PC 1 and PC 2"
+        default y
+        help
+            The active PC's LED is lit while that PC is connected; both blink together at 2 Hz while pairing.
+    config KM_LED_PC1_GPIO
+        int "GPIO of the PC 1 LED"
+        depends on KM_STATUS_LEDS
+        default 25
+    config KM_LED_PC2_GPIO
+        int "GPIO of the PC 2 LED"
+        depends on KM_STATUS_LEDS
+        default 26
 endmenu

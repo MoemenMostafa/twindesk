@@ -1,4 +1,4 @@
-# Edge KM helper for macOS — design
+# Twindesk helper for macOS — design
 
 Date: 2026-12-12. Status: approved by the user ("okay").
 
@@ -10,7 +10,7 @@ a PC sends a HID device nothing back but the lock-key LEDs. So something on the 
 switch. On a Mac the browser can't: macOS blocks Web Bluetooth to a device it holds as a keyboard
 ("Unsupported device"), swallows WebHID reports to it, and a second BLE link to either chip never
 comes up. A native program can talk over the link macOS already has
-(`CBCentralManager.retrieveConnectedPeripherals`), proven by `helper/mac/edgekm-setup.swift`.
+(`CBCentralManager.retrieveConnectedPeripherals`), proven by `helper/mac/twindesk-setup.swift`.
 
 The helper is also the base for later features the user wants: shared clipboard (text) and file copy.
 
@@ -45,13 +45,13 @@ The helper is also the base for later features the user wants: shared clipboard 
 
 ## Design
 
-**App:** `Edge KM.app`, Swift + AppKit, no Xcode project: built with `swiftc` from a few source files
+**App:** `Twindesk.app`, Swift + AppKit, no Xcode project: built with `swiftc` from a few source files
 plus an `Info.plist` (`LSUIElement`, `NSBluetoothAlwaysUsageDescription`, bundle id
-`io.github.moemenmostafa.edgekm`, `LSMinimumSystemVersion` 13.0). Universal binary (arm64 + x86_64),
+`io.github.moemenmostafa.twindesk`, `LSMinimumSystemVersion` 13.0). Universal binary (arm64 + x86_64),
 ad-hoc signed (`codesign -s -`), as Apple Silicon requires.
 
 **Finding the switch:** `retrieveConnectedPeripherals(withServices: [setup service])`, falling back
-to connected HID peripherals named `Edge KM*`. `connect` shares the system's link. Discover the setup
+to connected HID peripherals named `Twindesk*`. `connect` shares the system's link. Discover the setup
 service (`e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e01`) and characteristic (`…02`); reading it gives
 `PC 1` / `PC 2`. If not found, or on disconnect, retry every 10 s.
 

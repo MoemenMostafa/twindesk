@@ -1,5 +1,5 @@
-// Edge KM Switch rev D, two-chip build: ESP32-C3-Zero side.
-// A BLE keyboard + mouse ("Edge KM", esp32-revd/main/hogp.c) bonded to PC 1 and PC 2, both connected
+// Twindesk rev D, two-chip build: ESP32-C3-Zero side.
+// A BLE keyboard + mouse ("Twindesk", esp32-revd/main/hogp.c) bonded to PC 1 and PC 2, both connected
 // at once. The ESP32 (keyboard/mouse host + km_core) sends finished reports over UART0 (km_proto,
 // KM_T_PC_REPORT); this side only puts them on the right PC's link and reports back which PCs are
 // ready and their keyboard LEDs. Its radio carries nothing but the two PC links.
@@ -16,6 +16,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "hogp.h"
+#include "esp_bridge.h"
 #include "os_detect.h"
 #include "km_proto.h"
 #include "nvs_flash.h"
@@ -185,6 +186,8 @@ void app_main(void) {
     ESP_ERROR_CHECK(hogp_init(on_leds));
     os_detect_init(on_setup);  // tells each PC's OS, no setup needed
     hogp_set_setup_cb(on_setup);
+
+    esp_bridge_start();  // the ESP32's console on this USB-C (DIY carrier wiring)
 
     xTaskCreate(rx_task, "link_rx", 4096, NULL, 6, NULL);
     xTaskCreate(status_task, "pc_status", 3072, NULL, 4, NULL);

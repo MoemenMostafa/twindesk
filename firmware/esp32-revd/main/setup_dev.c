@@ -1,4 +1,4 @@
-// "Edge KM setup": a small BLE device on the ESP32 that the setup page connects to, shown for a few
+// "Twindesk setup": a small BLE device on the ESP32 that the setup page connects to, shown for a few
 // minutes after Right Ctrl + S. It is on the ESP32 and not the C3 because a PC is already connected
 // to the C3 (as its keyboard): macOS refuses Chrome that link ("Unsupported device"), and the C3's
 // controller drops a second connection from the same PC. No PC is connected to the ESP32's radio.
@@ -23,7 +23,7 @@
 
 static const char *TAG = "setup_dev";
 
-#define NAME "Edge KM setup"
+#define NAME "Twindesk setup"
 #define PCS 2
 
 static const uint16_t UUID_PRI = ESP_GATT_UUID_PRI_SERVICE, UUID_CHAR = ESP_GATT_UUID_CHAR_DECLARE;
@@ -126,7 +126,7 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         d[n++] = (uint8_t)(nl + 1); d[n++] = 0x09; memcpy(&d[n], NAME, nl); n += nl;
         esp_ble_gap_config_adv_data_raw(d, n);
         // The service in the scan response, for the page to find the device by: macOS shows a device
-        // it has met before under its old name (the GAP name, "Edge KM Switch"), not the advertised one.
+        // it has met before under its old name (the GAP name, "Twindesk"), not the advertised one.
         uint8_t r[18] = {17, 0x07};
         memcpy(&r[2], UUID_SVC, 16);
         esp_ble_gap_config_scan_rsp_data_raw(r, sizeof(r));

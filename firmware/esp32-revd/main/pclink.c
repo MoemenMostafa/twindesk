@@ -123,6 +123,8 @@ bool hogp_ready(int host) {
     return s_ready_bits & (1u << host);
 }
 
+bool pclink_status_seen(void) { return s_last_status != 0; }
+
 void hogp_kbd(int host, uint8_t mods, const uint8_t keys[6]) {
     uint8_t d[7] = {mods};
     memcpy(&d[1], keys, 6);

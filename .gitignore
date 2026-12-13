@@ -19,3 +19,8 @@ firmware/esp32-revd/sdkconfig.old
 firmware/c3-revd/sdkconfig
 firmware/c3-revd/sdkconfig.old
 firmware/tests/test_curves
+firmware/flash/*.bin
+firmware/tests/test_track
+firmware/tests/test_led
+firmware/tests/test_bridge
+firmware/esp32-revd/sdkconfig.onechip

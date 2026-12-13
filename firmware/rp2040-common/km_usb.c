@@ -6,7 +6,7 @@
 #include "tusb.h"
 
 #ifndef KM_USB_PRODUCT
-#define KM_USB_PRODUCT "Edge KM Switch"
+#define KM_USB_PRODUCT "Twindesk"
 #endif
 
 // pid.codes test VID/PID: fine for your own devices. Request your own PID before distributing.
@@ -86,7 +86,7 @@ uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
 
 static char serial[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
 static char const *strings[] = {
-    NULL, "Edge KM", KM_USB_PRODUCT, serial, "Keyboard", "Mouse", "ESP32 flashing port",
+    NULL, "Twindesk", KM_USB_PRODUCT, serial, "Keyboard", "Mouse", "ESP32 flashing port",
 };
 
 static uint16_t desc_str[33];

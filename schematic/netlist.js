@@ -1,4 +1,4 @@
-// Edge KM Switch rev A — netlist used to generate the EasyEDA Pro schematic.
+// Twindesk rev A — netlist used to generate the EasyEDA Pro schematic.
 // Every pin listed here gets a short wire and a net label; unlisted pins are marked No-Connect.
 // Pin numbers are the JLCPCB/LCSC library symbol numbers.
 

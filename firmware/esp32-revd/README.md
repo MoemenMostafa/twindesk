@@ -12,9 +12,9 @@ One ESP32-WROOM-32E does everything:
 | Role | Link | Code |
 |---|---|---|
 | Host for the keyboard and mouse | Classic HID + BLE (central) | `../esp32-bt/main/bt_hid.c`, `devices.c`, `bt_gap.c`, as is |
-| Keyboard + mouse to PC A and PC B | BLE HOGP peripheral, 2 bonded hosts, both connected | **new**: `hogp.c` (own GATT server) |
+| Keyboard + mouse to PC 1 and PC 2 | BLE HOGP peripheral, 2 bonded hosts, both connected | **new**: `hogp.c` (own GATT server) |
 | Switching, cursor tracking, hotkeys | in-process | `../rp2040-a/src/km_core.c` (no hardware deps), moved to `../common/` |
-| Pair / switch buttons, PC A / PC B LEDs | IO33, IO32, IO25, IO26 | **new**: `ui.c` |
+| Pair / switch buttons, PC 1 / PC 2 LEDs | IO33, IO32, IO25, IO26 | **new**: `ui.c` |
 
 `link.c` (UART to RP2040-A) goes away: `bt_hid.c` hands events straight to `km_core_*`, and
 `km_core`'s `send_kbd` / `send_abs` / `send_consumer` callbacks become HOGP notifications to the
@@ -38,7 +38,7 @@ it next to the existing Bluedroid host code; NimBLE only if Bluedroid can't do i
 On the ESP32 DevKitC, step by step:
 
 1. ✅ BLE HOGP peripheral with absolute mouse + keyboard (2026-12-11): pairs with macOS and Linux (GNOME).
-   Linux shows "Edge KM Keyboard" + "Edge KM Mouse" (ABS X/Y) and the absolute circle/sweep moved
+   Linux shows "Twindesk Keyboard" + "Twindesk Mouse" (ABS X/Y) and the absolute circle/sweep moved
    the cursor. macOS: connected and subscribed, cursor movement not yet confirmed by eye. Windows: not tried.
 2. ✅ Both PCs connected at once (Mac + Linux, 15 ms each). Rate test, 1000 reports at 10 ms per PC
    with the other connected: 0 dropped after absolute-report merging (before it: 120 of 1000 dropped
@@ -75,7 +75,7 @@ carries a CH340C for flashing and logs (`idf.py -p /dev/ttyUSB0 flash monitor`, 
 idf.py -p /dev/ttyUSB0 flash monitor
 ```
 
-Pair "Edge KM" from each PC's Bluetooth settings, then in the monitor: `1`/`2` pick the PC
+Pair "Twindesk" from each PC's Bluetooth settings, then in the monitor: `1`/`2` pick the PC
 (or press BOOT), `t` types, `c` draws a circle, `x` sweeps to the right edge, `q` is a rate
 test, `s` shows status. Linux check of the gaps: `sudo libinput debug-events`.
 
@@ -104,8 +104,9 @@ switching both ways, clicks on both PCs. The PC links survive an ESP32 restart.
 - Bluedroid stops advertising when *any* LE link comes up (also a link we open as central) without
   an event. `hogp.c` restarts advertising every 3 s while a PC slot is free.
 - The PC that pairs first is PC 1. On the test desk that was the Mac, so `km_glue.c` puts PC 2
-  (Linux) on PC 1's left. Idea not built yet: advertise as "Edge KM A" and "Edge KM B"
-  (BLE 5 extended advertising on the C3) so the slot doesn't depend on pairing order.
+  (Linux) on PC 1's left. The C3 build advertises
+  "Twindesk PC 1" and "Twindesk PC 2" (BLE 5 advertising sets, one static address each), so the slot
+  doesn't depend on pairing order. A PC paired earlier keeps its stored name until re-paired.
 - A BLE mouse that is also paired to one of the PCs may refuse the ESP32 (0x3e on every attempt)
   until that pairing is removed.
 - Not tested yet: scrolling on the Mac, typing through the switch, Right Ctrl double-tap, Windows.

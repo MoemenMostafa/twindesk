@@ -421,7 +421,7 @@ static void out_switch(uint8_t pc) {
 // ---------------------------------------------------------------- Right Ctrl + S: open the setup page
 // The switch is the PC's keyboard, so it opens the browser and types the page's address itself, by
 // the PC's OS profile. The address carries the PC number, OS and side, so the page asks nothing and
-// offers only this PC's "Edge KM" device. Typed as a US layout.
+// offers only this PC's "Twindesk" device. Typed as a US layout.
 #define SETUP_URL "https://moemenmostafa.github.io/edge-km-setup/"
 #define M_SHIFT 0x02
 #define M_ALT 0x04
@@ -517,7 +517,7 @@ static void setup_task(void *arg) {
 }
 
 void km_glue_open_setup(void) {
-    // "Edge KM setup" shows up for the page to connect to, for 3 minutes
+    // "Twindesk setup" shows up for the page to connect to, for 3 minutes
 #if CONFIG_KM_PCS_VIA_C3
     setup_dev_window(180);
 #else

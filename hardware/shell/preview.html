@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Twindesk rev D DIY case preview</title>
+<style>html,body{margin:0;height:100%;background:#1b2129;color:#dde;font:13px system-ui}canvas{display:block}#ui{position:fixed;left:8px;top:8px}</style>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script></head>
+<body><div id="ui"></div><script>
+// Same viewer as rev C's preview.html, for Twindesk_RevD_DIY_{base,cover,button}.stl.
+// ?v=top|front|back|iso|low|lowback ; parts as printed (cover top face down) unless ?asm=1 ; ?lift=N lifts the cover and cap N mm ;
+// ?ch=N canvas height (rev C's renders: 900 x 560 window, 470 px canvas). Works from file:// with --allow-file-access-from-files.
+const q=new URLSearchParams(location.search), V=q.get('v')||'iso', ASM=q.get('asm')==='1', LIFT=+(q.get('lift')||0);
+const TOP=26.3, CAP=[9,-14.6,19.6];   // cover top (flip height) and the cap's assembled position, from build_shell_revd_diy.mjs
+const H=+(q.get('ch')||innerHeight);
+const R=new THREE.WebGLRenderer({antialias:true});R.setSize(innerWidth,H);R.setPixelRatio(2);document.body.appendChild(R.domElement);
+const S=new THREE.Scene();S.add(new THREE.HemisphereLight(0xffffff,0x445566,.7));const L=new THREE.DirectionalLight(0xffffff,.8);L.position.set(60,-80,120);S.add(L);
+const C=new THREE.PerspectiveCamera(30,innerWidth/H,1,2000);C.up.set(0,0,1);
+function get(u){return new Promise((ok,no)=>{const x=new XMLHttpRequest();x.open('GET',u);x.responseType='arraybuffer';x.onload=()=>ok(x.response);x.onerror=no;x.send();});}
+function load(u,col,dx,dy,dz,flip){return get(u).then(b=>{const d=new DataView(b),n=d.getUint32(80,true),p=new Float32Array(n*9);
+  for(let i=0;i<n;i++)for(let k=0;k<9;k++)p[i*9+k]=d.getFloat32(84+i*50+12+k*4,true);
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(p,3));g.computeVertexNormals();
+  const m=new THREE.Mesh(g,new THREE.MeshStandardMaterial({color:col,roughness:.6,metalness:0,flatShading:true}));
+  if(flip){m.rotation.x=Math.PI;m.position.z=TOP;}m.position.x+=dx;m.position.y+=dy;m.position.z+=dz;S.add(m);});}
+const F='Twindesk_RevD_DIY_';
+Promise.all(ASM?[load(F+'base.stl',0x8fa3b5,0,0,0),load(F+'cover.stl',0xd9dde2,0,0,LIFT,true),load(F+'button.stl',0x5f7d99,CAP[0],CAP[1],CAP[2]+LIFT)]
+  :[load(F+'base.stl',0x8fa3b5,-50,0,0),load(F+'cover.stl',0xd9dde2,50,0,0),load(F+'button.stl',0x5f7d99,0,-38,0)]).then(()=>{
+  const k=+(q.get('z')||1.8),P={iso:[90,-160,140],top:[0,-1,260],bottom:[0,-1,-260],front:[0,-260,30],back:[0,260,30],low:[60,-150,40],lowback:[-60,150,50],left:[-200,-90,45]}[V].map(v=>v*k);
+  C.position.set(...P);C.lookAt(0,0,ASM?(LIFT?14+LIFT/2:13):5);R.render(S,C);
+  document.getElementById('ui').textContent=(ASM?(LIFT?'assembled, cover lifted ':'assembled '):'as printed: base left, cover right (top face down), button cap front ')+V;window.done=1;});
+</script></body></html>

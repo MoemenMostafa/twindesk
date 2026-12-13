@@ -93,10 +93,10 @@
 ### Task 3: Remove today's diagnostics
 
 **Files:**
-- Modify: `firmware/esp32-revd/main/km_glue.c` (remove the DIAG trace: `s_in_us`, `s_lock_wait_max_us`, `s_mag_hist`, `s_tr_*`, `s_acl_t`, `s_rep_t`, `edgekm_hci_upstream_tap`, `print_arrivals`, and the `in_us` lines in `link_send`; keep `s_late` and the once-a-second `slow:` line)
+- Modify: `firmware/esp32-revd/main/km_glue.c` (remove the DIAG trace: `s_in_us`, `s_lock_wait_max_us`, `s_mag_hist`, `s_tr_*`, `s_acl_t`, `s_rep_t`, `twindesk_hci_upstream_tap`, `print_arrivals`, and the `in_us` lines in `link_send`; keep `s_late` and the once-a-second `slow:` line)
 - Modify: `firmware/esp32-revd/main/main.c` (remove `BTM_GetRole`/`BTM_SwitchRole`, `mouse_role_print`, `role_done`, `s_mouse_bda`, and the `y`/`Y` cases)
 - Revert: `~/esp/esp-idf/components/bt/host/bluedroid/hci/hci_hal_h4.c` (`git -C ~/esp/esp-idf checkout components/bt/host/bluedroid/hci/hci_hal_h4.c`; the l2c_ble.c patch stays)
 
-- [ ] **Step 1: Remove the code above;** `grep -n "DIAG\|edgekm_hci\|BTM_GetRole" firmware/esp32-revd/main/*.c` → no output.
+- [ ] **Step 1: Remove the code above;** `grep -n "DIAG\|twindesk_hci\|BTM_GetRole" firmware/esp32-revd/main/*.c` → no output.
 - [ ] **Step 2: Build and flash the ESP32;** run `make -C firmware/tests run` → all pass; `git -C ~/esp/esp-idf diff --stat` → only `l2c_ble.c`.
 - [ ] **Step 3: Commit** Tasks 1–3 to `claude/rev-d` with the temporary-worktree method, when the user asks.

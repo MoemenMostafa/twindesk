@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Edge KM setup</title>
+<title>Twindesk setup</title>
 <style>
   :root { --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #fff; --card: #f5f5f7; --accent: #0a66d8; --ok: #1a7f37; --bad: #c62828; }
   @media (prefers-color-scheme: dark) {
@@ -141,12 +141,12 @@ if (navigator.permissions) navigator.permissions.query({ name: 'window-managemen
 $('go').onclick = async () => {
   $('go').disabled = true;
   try {
-    // The device list first: Chrome opens it only right after a click. "Edge KM setup" is a separate
+    // The device list first: Chrome opens it only right after a click. "Twindesk setup" is a separate
     // device the switch shows for 3 minutes after Right Ctrl + S: macOS won't let Chrome connect to the
     // switch's keyboard itself.
-    // Found by its setup service: a Mac may list it under an older name ("Edge KM Switch").
-    status('Pick the <b>Edge KM</b> device in the list Chrome shows.');
-    const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }, { name: 'Edge KM setup' }], optionalServices: [SVC] });
+    // Found by its setup service: a Mac may list it under an older name ("Twindesk").
+    status('Pick the <b>Twindesk</b> device in the list Chrome shows.');
+    const dev = await navigator.bluetooth.requestDevice({ filters: [{ services: [SVC] }, { name: 'Twindesk setup' }], optionalServices: [SVC] });
     const chr = await (await (await dev.gatt.connect()).getPrimaryService(SVC)).getCharacteristic(CHR);
     const send = l => chr.writeValueWithResponse(new TextEncoder().encode(l));
     const done = () => dev.gatt.disconnect();
@@ -164,7 +164,7 @@ $('go').onclick = async () => {
     $('who').textContent = who;
     status(`Done. ${who} is set up; you can close this page.`, 'ok');
   } catch (e) {
-    if (e.name === 'NotFoundError') status('No device picked. If no <b>Edge KM</b> device was in the list, press <b>Right Ctrl + S</b> on this PC first, then <b>Set up</b> within 3 minutes.');
+    if (e.name === 'NotFoundError') status('No device picked. If no <b>Twindesk</b> device was in the list, press <b>Right Ctrl + S</b> on this PC first, then <b>Set up</b> within 3 minutes.');
     else status(`That didn't work: ${e.message}. Press <b>Set up</b> to try again.`, 'bad');
   } finally {
     $('go').disabled = false;

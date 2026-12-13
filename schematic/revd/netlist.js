@@ -1,4 +1,4 @@
-// Edge KM Switch rev D: one ESP32, Bluetooth only. The ESP32-WROOM-32E is the Bluetooth host for the
+// Twindesk rev D: one ESP32, Bluetooth only. The ESP32-WROOM-32E is the Bluetooth host for the
 // keyboard and mouse (Classic + BLE) and, at the same time, a BLE keyboard + absolute mouse (HOGP) bonded to
 // PC A and PC B. No USB data to either PC, no USB-A ports, no RP2040, no isolator.
 // USB-C (J1): 5 V in from a PC or a charger, plus a CH340C USB-UART for flashing and logs

@@ -1,4 +1,4 @@
-# Edge KM Switch firmware
+# Twindesk firmware
 
 | Folder | Chip | Toolchain |
 |---|---|---|
@@ -14,8 +14,8 @@
 ```bash
 export PICO_SDK_PATH=~/pico-sdk
 export PICO_PIO_USB_PATH=~/Pico-PIO-USB
-cmake -S rp2040-a -B build-a && cmake --build build-a   # -> build-a/edge_km_a.uf2
-cmake -S rp2040-b -B build-b && cmake --build build-b   # -> build-b/edge_km_b.uf2
+cmake -S rp2040-a -B build-a && cmake --build build-a   # -> build-a/twindesk_a.uf2
+cmake -S rp2040-b -B build-b && cmake --build build-b   # -> build-b/twindesk_b.uf2
 make -C tests                                           # host tests
 ```
 

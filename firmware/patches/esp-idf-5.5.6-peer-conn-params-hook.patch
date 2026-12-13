@@ -6,7 +6,7 @@ index b10422a3..92b95cab 100644
  #include "device/controller.h"
  #include "bta_dm_gap.h"
  
-+/* Edge KM patch: lets the app refuse a peripheral's connection parameter request (return FALSE) or
++/* Twindesk patch: lets the app refuse a peripheral's connection parameter request (return FALSE) or
 +   change what is applied (edit the values; the peripheral is told its request was accepted).
 +   Default: accept unchanged, as stock ESP-IDF does. */
 +__attribute__((weak)) BOOLEAN l2cble_peer_conn_params_hook(BD_ADDR bda, UINT16 *min_int, UINT16 *max_int,

@@ -17,6 +17,7 @@ void hogp_smooth(int ms);                              // pointer smoothing dela
 void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p);  // call from the GAP callback
 
 bool hogp_ready(int host);                             // connected and encrypted
+bool pclink_status_seen(void);                         // a PC status has arrived (one chip: the PCs are local, always true)
 void hogp_kbd(int host, uint8_t mods, const uint8_t keys[6]);
 void hogp_abs(int host, uint8_t buttons, uint16_t x, uint16_t y, int8_t wheel, int8_t pan);  // x, y 0..32767
 void hogp_rel(int host, uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel, int8_t pan);
@@ -26,4 +27,4 @@ void hogp_forget_all(void);
 void hogp_list_bonds(void);        // numbered list of bonded PCs
 void hogp_forget(int idx);         // forget one PC from that list
 void hogp_setup_window(int secs);
-void hogp_resend_os(void);  // two chips: the C3 tells each PC's detected OS again ("os <name> auto")  // show the "Edge KM setup" device for the setup page; 0 = hide
+void hogp_resend_os(void);  // two chips: the C3 tells each PC's detected OS again ("os <name> auto")  // show the "Twindesk setup" device for the setup page; 0 = hide
