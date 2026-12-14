@@ -201,13 +201,16 @@ typedef struct {
     int32_t rel_x, rel_y;            // relative moves summed up
     int32_t rel_sent_x, rel_sent_y;  // how much of them has gone out
     uint32_t rel_gen;                // bumped when the sums restart (a send in flight then doesn't count)
-    bool push_ok;                    // after an absolute report: +-127 sideways pushes go straight out
+    bool push_ok;                    // after an absolute report: +-127 sideways pushes are the entry push
+    int16_t push_left;               // entry pushes not sent yet (+ right, - left), sent as room allows
+    int64_t push_t0;                 // when this entry's first push came; 0: none yet
+    uint32_t held;                   // pointer sends held back for room (see move_room)
     uint8_t buttons;
     // slow-moment log (slow_check, once a second): counters at the last check, and how long the
     // link stayed backed up
     int64_t cong_us;        // when the current backup began
     uint32_t cong_max_ms;   // longest backup since the last check
-    uint32_t l_sent, l_failed, l_cong, l_starved;
+    uint32_t l_sent, l_failed, l_cong, l_starved, l_held;
 } host_t;
 
 /* Smoothing. Mouse positions reach us unevenly (measured: 29 % bunched under 8 ms, 9 % late over
@@ -844,6 +847,7 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
 
 /* ------------------------------------------------------------------ reports */
 static bool notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t len);
+static void push_drain(int host);
 static void notify(int host, int idx, const uint8_t *data, uint16_t len) { notify_h(host, hid_h[idx], data, len); }
 
 static bool notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t len) {
@@ -881,7 +885,8 @@ void hogp_kbd(int host, uint8_t mods, const uint8_t keys[6]) {
 // queue is empty again). Several queued positions left in one connection event together, so Linux
 // drew them at once and then paused (measured: 31 of 43 moves 0-5 ms apart, then 25-100 ms gaps),
 // felt as stutter; and a queued position is stale by the time it leaves (lag on the Mac).
-static bool queue_empty(host_t *h) {
+// Free places in the stack's send queue for this link; h->q_max = the most seen lately = nothing waiting.
+static uint8_t queue_free(host_t *h) {
     // The links share the controller's buffers: a PC that connects while it is alone sees more free
     // ones than it ever will again once the other PC joins. Keeping that first peak as "empty" starved
     // it for good (seen: Linux connected first, then no pointer reports). So the peak is the most seen
@@ -895,7 +900,22 @@ static bool queue_empty(host_t *h) {
         h->q_win_start = now;
     }
     if (n > h->q_max) h->q_max = n;
-    return n >= h->q_max;
+    return n;
+}
+static bool queue_empty(host_t *h) { return queue_free(h) >= h->q_max; }
+
+// Room for one more pointer report: at most one report already waiting in the stack's queue. Pointer
+// moves never fill it. Once full ("congested"), Bluedroid drops every ATT packet for the link, also
+// its answers to the PC's requests, and the PC ends the link 30 s later (ATT timeout; seen on the Mac:
+// reason 0x13 exactly 30 s after "ATT fixed channel already congested, drop PDU"). A long queue is
+// also lag: each report waits behind the ones before it. Keys, clicks and scrolls are not held back.
+// Called under s_lock.
+static bool move_room(host_t *h) {
+    if (h->congested || queue_free(h) + 1 < h->q_max) {
+        h->held++;
+        return false;
+    }
+    return true;
 }
 
 // Absolute reports carry the whole state, so a newer one replaces an unsent one. When the host's
@@ -942,6 +962,8 @@ static void abs_smooth_in(int host, uint8_t buttons, uint16_t x, uint16_t y, int
         rel_reset(h, true);
     }
     h->push_ok = true;
+    h->push_left = 0;  // a new entry: what was left of the last push is not wanted any more
+    h->push_t0 = 0;
     ptr_track_in(&h->trk, now, x, y);
     bool now_out = fresh || buttons != h->buttons || wheel || pan;
     h->buttons = buttons;
@@ -961,7 +983,7 @@ static void abs_smooth_in(int host, uint8_t buttons, uint16_t x, uint16_t y, int
 // Linux's 7.5 ms link, ~40/s on the Mac's 15 ms one; felt jumpy), and a single packet in flight
 // never shows in the free-buffer count, so acknowledgements can't be used to pace either.
 static bool abs_smooth_out(host_t *h, int64_t now, uint8_t r[7]) {
-    if (!h->used || !h->enc || h->rel_mode || h->congested) return false;
+    if (!h->used || !h->enc || h->rel_mode || !move_room(h)) return false;
     int32_t px, py;
     if (!ptr_track_out(&h->trk, now, (int64_t)s_smooth_ms * 1000, &px, &py)) return false;
     uint16_t x = (uint16_t)px, y = (uint16_t)py;  // the timeline keeps them within 0..PT_ABS_MAX
@@ -973,7 +995,8 @@ static bool abs_smooth_out(host_t *h, int64_t now, uint8_t r[7]) {
 // The same for relative: the next step from what has gone out towards the smoothed sum (at most
 // +-127 per axis, the rest next time). Counted as sent only once the stack takes it (pace_cb).
 static bool rel_smooth_out(host_t *h, int64_t now, uint8_t r[5]) {
-    if (!h->used || !h->enc || !h->rel_mode || h->congested) return false;
+    if (!h->used || !h->enc || !h->rel_mode || h->push_left) return false;  // the entry push goes first
+    if (!move_room(h)) return false;
     int32_t x = h->rel_sent_x, y = h->rel_sent_y;
     ptr_track_out(&h->trk, now, (int64_t)s_smooth_ms * 1000, &x, &y);
     int32_t sx = h->rel_sent_x, sy = h->rel_sent_y;
@@ -1132,16 +1155,19 @@ static void slow_check(int i) {
     uint32_t sent = h->sent - h->l_sent, failed = h->failed - h->l_failed;
     uint32_t cong = h->congestions - h->l_cong, starved = h->trk.starved - h->l_starved;
     bool still = h->congested;
+    uint32_t held = h->held - h->l_held;
+    h->l_held = h->held;
     h->l_sent = h->sent;
     h->l_failed = h->failed;
     h->l_cong = h->congestions;
     h->l_starved = h->trk.starved;
     h->cong_max_ms = 0;
     xSemaphoreGive(s_lock);
-    if (!failed && !cong && !starved && !still) return;
-    ESP_LOGW(TAG, "slow: PC %d link backed up %lu time(s), longest %lu ms%s; %lu of %lu sends refused; smoothing ran dry %lu",
+    if (!failed && !cong && !starved && !still && !held) return;
+    ESP_LOGW(TAG, "slow: PC %d link backed up %lu time(s), longest %lu ms%s; %lu of %lu sends refused; smoothing ran dry %lu; "
+             "%lu held for room",
              i + 1, (unsigned long)cong, (unsigned long)cong_max, still ? " (still)" : "", (unsigned long)failed,
-             (unsigned long)(sent + failed), (unsigned long)starved);
+             (unsigned long)(sent + failed), (unsigned long)starved, (unsigned long)held);
 }
 
 static void abs_task(void *arg) {
@@ -1172,7 +1198,32 @@ static void abs_task(void *arg) {
             }
             xSemaphoreGive(s_lock);
             if (send) notify_h(i, abs_h[A_IN], r, sizeof(r));
+            push_drain(i);
         }
+    }
+}
+
+// Send the entry pushes still waiting, while the link has room (from hogp_rel and every 2 ms), for at
+// most PUSH_MS after the first. The hand's moves wait behind the push: all 40 pushes took ~0.4 s on the
+// Mac's 15 ms link (~1.5 reports per link event), felt as the cursor freezing after each crossing.
+// Before the pushes waited for room, the stack's full queue dropped most of them, so in practice
+// about this much went out, and crossing worked.
+#define PUSH_MS 100
+static void push_drain(int host) {
+    for (;;) {
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        host_t *h = &s_host[host];
+        if (h->push_left && (!h->used || !h->enc || esp_timer_get_time() - h->push_t0 > PUSH_MS * 1000))
+            h->push_left = 0;
+        int8_t d = h->push_left > 0 ? 127 : -127;
+        bool go = h->push_left && move_room(h);
+        xSemaphoreGive(s_lock);
+        if (!go) return;
+        uint8_t r[5] = {0, (uint8_t)d, 0, 0, 0};
+        if (!notify_h(host, hid_h[H_REL], r, sizeof(r))) return;  // refused: tried again in 2 ms
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        if (h->push_left) h->push_left += d > 0 ? -1 : 1;
+        xSemaphoreGive(s_lock);
     }
 }
 
@@ -1194,8 +1245,12 @@ void hogp_rel(int host, uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel, int
         // pointer (relative wheel only) this leaves the pointer's state alone.
         if (h->rel_mode) h->buttons = buttons;
     } else if (h->push_ok && !buttons && !dy && !wheel && !pan && (dx == 127 || dx == -127)) {
-        // Entering this PC: after placing the cursor, km_glue pushes it hard against the entry edge.
-        // Straight out, as before: smoothed it would take 40 link events and swallow the hand's moves.
+        // Entering this PC: after placing the cursor, km_glue pushes it hard against the entry edge, 40
+        // pushes at once. Not smoothed (that would take 40 link events and swallow the hand's moves):
+        // they go out as fast as the link takes them (push_drain), the hand's moves after them.
+        direct = false;
+        if (!h->push_left && !h->push_t0) h->push_t0 = now;
+        if (h->push_left > -1000 && h->push_left < 1000) h->push_left += dx > 0 ? 1 : -1;
     } else {
         direct = false;
         h->push_ok = false;
@@ -1216,6 +1271,7 @@ void hogp_rel(int host, uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel, int
     }
     xSemaphoreGive(s_lock);
     if (direct) notify(host, H_REL, r, sizeof(r));
+    push_drain(host);
 }
 
 void hogp_consumer(int host, uint16_t usage) {
