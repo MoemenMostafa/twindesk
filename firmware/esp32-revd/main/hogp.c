@@ -186,6 +186,7 @@ typedef struct {
     uint16_t interval;  // units of 1.25 ms
     uint32_t sent, failed, merged, congestions;
     bool asked_timeout;     // asked this PC once for a longer supervision timeout
+    bool asked_enc;         // still not encrypted 2 s after connecting: we asked for it (host_check)
     bool checked;           // 4 s after connecting: logged its controller, asked again for a short interval
     int64_t conn_us;
     bool congested;         // GATT says the link is congested: hold moves back like a full queue
@@ -394,6 +395,40 @@ static const char *bda_str(const uint8_t *b, char *buf) {
     return buf;
 }
 
+/* A bonded PC that reconnects encrypts the link with its stored key on its own, often before
+   host_connected() runs. Bluedroid (ESP-IDF 5.5.6, smp_link_encrypted) then runs its "pairing just
+   finished" step, smp_check_auth_req, which wipes the PC's key from the stack's memory (NVS keeps
+   it). The link works, but the next time that PC connects the stack has no key for it
+   (ltk_req_neg_reply, "pairing failed, reason 0x66"), the PC drops the link and retries: seen 320
+   times over 100 s on Linux, until it paired again. A reboot reloads NVS, hence "after a C3 restart
+   only the first connection works". If the stack's one SMP slot was busy with the other PC at that
+   moment, the same step also sent this PC that other procedure's keys (Linux: "unexpected SMP
+   command 0x06/0x07") and waited 30 s for an answer that never came (smp_rsp_timeout state=15,
+   reason 0x63), then dropped the link.
+   So: no Security Request of ours while a bonded PC is encrypting by itself (host_check asks only
+   if the link is still open 2 s later), and after every pairing result or disconnect of a PC its
+   bond goes back from NVS into the stack. There's no public API for that, so it uses Bluedroid's
+   own loader (the one bluedroid_enable runs at boot), for this one bond. */
+extern int _btc_storage_in_fetch_bonded_ble_device(const char *remote_bd_addr, int add);
+extern void btc_config_lock(void);
+extern void btc_config_unlock(void);
+static int bond_list(esp_ble_bond_dev_t **out);
+
+static void bond_reload(int host, const uint8_t *bda) {
+    esp_ble_bond_dev_t *l;
+    int n = bond_list(&l), k = 0;
+    while (k < n && memcmp(l[k].bd_addr, bda, 6) && memcmp(l[k].bond_key.pid_key.static_addr, bda, 6)) k++;
+    if (k < n) {
+        char s[18];
+        bda_str(l[k].bd_addr, s);  // the bond's NVS section name
+        btc_config_lock();
+        int st = _btc_storage_in_fetch_bonded_ble_device(s, 1);
+        btc_config_unlock();
+        ESP_LOGI(TAG, "host %d: bond %s %s", host, s, st == 0 ? "reloaded into the stack" : "not reloaded");
+    }
+    free(l);
+}
+
 /* ------------------------------------------------------------------ GAP */
 void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
     char a[18];
@@ -488,7 +523,10 @@ void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
             if (n == 1) i = cand;
         }
         if (i >= 0) s_host[i].enc = ac->success;
+        bool pc = i >= 0;  // after a failure the link may be gone already: known by its address then
+        for (int k = 0; k < HOGP_HOSTS && !pc; k++) pc = !addr_zero(s_owner[k]) && !memcmp(s_owner[k], ac->bd_addr, 6);
         xSemaphoreGive(s_lock);
+        if (pc) bond_reload(i, ac->bd_addr);  // see bond_reload: this result may have wiped the key
         if (ac->success)
             ESP_LOGI(TAG, "host %d: encrypted, bonded with %s", i, bda_str(ac->bd_addr, a));
         if (ac->success && i >= 0) {
@@ -564,7 +602,8 @@ static void host_connected(int i, uint16_t conn_id, uint16_t interval, const uin
     // One GAP Device Name for both sets: show the name this PC connected to while it reads it.
     esp_ble_gap_set_device_name(AB_NAME[i]);
 #endif
-    esp_ble_set_encryption((uint8_t *)bda, ESP_BLE_SEC_ENCRYPT);
+    // No esp_ble_set_encryption here: a bonded PC encrypts by itself, and our request would take the
+    // stack's one SMP slot just when the other PC may need it (bond_reload). host_check asks after 2 s.
     // 7.5-11.25 ms: smoother pointer than 15 ms. macOS takes 11.25 ms at best for HID.
     esp_ble_conn_update_params_t cp = {.min_int = 6, .max_int = 9, .latency = 0, .timeout = 400};
     memcpy(cp.bda, bda, 6);
@@ -757,10 +796,15 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
 #endif
         xSemaphoreTake(s_lock, portMAX_DELAY);
         int i = slot_by_conn(p->disconnect.conn_id);
-        if (i >= 0) s_host[i].used = false;
+        esp_bd_addr_t gone;
+        if (i >= 0) {
+            s_host[i].used = false;
+            memcpy(gone, s_host[i].bda, 6);
+        }
         xSemaphoreGive(s_lock);
         if (i < 0) break;  // a keyboard/mouse link, not a PC
         ESP_LOGI(TAG, "host %d: disconnected, reason 0x%x", i, p->disconnect.reason);
+        bond_reload(i, gone);  // before the PC is back: the stack drops a key-less record on disconnect
         adv_update();
         break;
     }
@@ -1071,7 +1115,20 @@ static void host_check(int i) {
     uint16_t interval;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     host_t *h = &s_host[i];
-    bool due = h->used && h->enc && !h->checked && esp_timer_get_time() - h->conn_us > 4000000;
+    int64_t age = esp_timer_get_time() - h->conn_us;
+    // Not encrypted 2 s after connecting: a new PC, or one that lost its key. Ask (Security Request).
+    bool ask = h->used && !h->enc && !h->asked_enc && age > 2000000;
+    if (ask) {
+        h->asked_enc = true;
+        memcpy(bda, h->bda, 6);
+    }
+    xSemaphoreGive(s_lock);
+    if (ask) {
+        ESP_LOGI(TAG, "host %d: not encrypted after 2 s, asking for it", i);
+        esp_ble_set_encryption(bda, ESP_BLE_SEC_ENCRYPT);
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool due = h->used && h->enc && !h->checked && age > 4000000;
     if (due) {
         h->checked = true;
         memcpy(bda, h->bda, 6);
