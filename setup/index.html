@@ -38,6 +38,9 @@
   <h1>Set up this PC</h1>
   <p class="lead">The switch learns this PC's screens and system, so the pointer moves and crosses to the other PC just right.</p>
 
+  <!-- shown on a Mac: the helper app sends the screens instead of this page -->
+  <div id="mac" class="card hide"></div>
+
   <!-- shown when this browser can't talk to the switch -->
   <div id="unsupported" class="card hide"></div>
 
@@ -102,8 +105,17 @@ function copyButton(text) {
   return b;
 }
 
-
-if (!navigator.bluetooth) {
+// On a Mac the page can't reach the switch (macOS holds it as a keyboard): the helper app does it
+const INSTALL = 'curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh';
+if (guessOs === 'mac') {
+  const m = $('mac');
+  m.classList.remove('hide');
+  $('ready').classList.add('hide');
+  m.innerHTML = `<b>Install the Twindesk helper</b>
+    <p style="margin:.4rem 0 .6rem">Run this in Terminal: <code>${INSTALL}</code> <span id="cpmac"></span></p>
+    <p style="margin:0">It sends this Mac's screens to the switch automatically, now and whenever they change.</p>`;
+  $('cpmac').appendChild(copyButton(INSTALL));
+} else if (!navigator.bluetooth) {
   const u = $('unsupported');
   u.classList.remove('hide');
   $('ready').classList.add('hide');
