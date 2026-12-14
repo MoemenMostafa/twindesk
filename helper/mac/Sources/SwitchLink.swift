@@ -1,5 +1,8 @@
 // The link to the switch: shares the Bluetooth connection macOS already has with it (as a keyboard
 // and mouse). Never disconnects it and never opens a second one.
+// It asks the switch nothing that needs an answer: no reads, writes without response. The switch may
+// drop an answer while its link is full of mouse reports, and macOS then ends the whole link 30 s
+// later (Bluetooth's ATT timeout), keyboard and mouse included.
 import CoreBluetooth
 import Foundation
 
@@ -19,6 +22,13 @@ func nextAfterSearch(found: Bool) -> (state: LinkState, retryIn: TimeInterval?) 
 func isSwitchName(_ name: String?) -> Bool {
     guard let name = name else { return false }
     return name.hasPrefix("Twindesk") && !name.hasPrefix("Twindesk setup")
+}
+
+/// "PC 2" from "Twindesk PC 2"; "?" when the name carries no PC number.
+func pcLabel(fromName name: String?) -> String {
+    guard let name = name, let r = name.range(of: "PC ", options: .backwards) else { return "?" }
+    let n = name[r.upperBound...].trimmingCharacters(in: .whitespaces)
+    return n.isEmpty || !n.allSatisfy({ $0.isNumber }) ? "?" : "PC \(n)"
 }
 
 func twindeskLog(_ message: String) {
@@ -41,8 +51,6 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     private var device: CBPeripheral?
     private var setupChar: CBCharacteristic?
     private var pending: [String] = []
-    private var inFlight: String?
-    private var inFlightSuperseded = false
     private var retryWork: DispatchWorkItem?
 
     /// Lines not yet written (for tests).
@@ -69,14 +77,13 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     /// Replaces any lines not sent yet; they are written as soon as the switch is connected.
     func send(_ lines: [String]) {
         pending = lines
-        if inFlight != nil { inFlightSuperseded = true }
         flush()
     }
 
     /// Adds one line after any unsent ones (unless it is already waiting): the periodic hello, which
     /// must not replace unsent setup lines.
     func hello(_ line: String) {
-        if inFlight == line || pending.contains(line) { return }
+        if pending.contains(line) { return }
         pending.append(line)
         flush()
     }
@@ -134,15 +141,10 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
         DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
     }
 
-    /// Forget the link (it is not ours to close) and keep any line that was not confirmed.
+    /// Forget the link (it is not ours to close).
     private func reset() {
         retryWork?.cancel()
         retryWork = nil
-        if let line = inFlight, !inFlightSuperseded {
-            pending.insert(line, at: 0)
-        }
-        inFlight = nil
-        inFlightSuperseded = false
         device = nil
         setupChar = nil
     }
@@ -161,12 +163,14 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
 
     // MARK: writing
 
+    /// Writes without response, as fast as macOS takes them (it says when it has room again).
     private func flush() {
-        guard inFlight == nil, !pending.isEmpty, let d = device, let c = setupChar else { return }
-        let line = pending.removeFirst()
-        inFlight = line
-        inFlightSuperseded = false
-        d.writeValue(Data(line.utf8), for: c, type: .withResponse)
+        guard let d = device, let c = setupChar else { return }
+        while !pending.isEmpty && d.canSendWriteWithoutResponse {
+            let line = pending.removeFirst()
+            d.writeValue(Data(line.utf8), for: c, type: .withoutResponse)
+            twindeskLog("sent: \(line)")
+        }
     }
 
     // MARK: CBCentralManagerDelegate
@@ -211,34 +215,15 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
             lost()
             return
         }
-        peripheral.readValue(for: c)
-    }
-
-    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard isOurs(peripheral), characteristic.uuid == SwitchLink.characteristicUUID else { return }
-        if let e = error {
-            twindeskLog("read failed: \(e.localizedDescription)")
-            lost()
-            return
-        }
-        let trim = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{0}"))
-        let text = characteristic.value.flatMap { String(data: $0, encoding: .utf8) } ?? ""
-        let pc = text.trimmingCharacters(in: trim)
-        setupChar = characteristic
-        twindeskLog("the switch says this Mac is \(pc)")
-        state = .connected(pc: pc.isEmpty ? "?" : pc)
+        setupChar = c
+        let pc = pcLabel(fromName: peripheral.name)
+        twindeskLog("connected to the switch as \(pc)")
+        state = .connected(pc: pc)
         flush()
     }
 
-    func peripheral(_ peripheral: CBPeripheral, didWriteValueFor characteristic: CBCharacteristic, error: Error?) {
-        guard isOurs(peripheral), characteristic.uuid == SwitchLink.characteristicUUID else { return }
-        if let e = error {
-            twindeskLog("write \"\(inFlight ?? "")\" failed: \(e.localizedDescription)")
-            lost()
-            return
-        }
-        twindeskLog("sent: \(inFlight ?? "")")
-        inFlight = nil
+    func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {
+        guard isOurs(peripheral) else { return }
         flush()
     }
 }

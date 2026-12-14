@@ -44,6 +44,8 @@ check(sw.pendingForTest.filter { $0 == "helper 0.1.0" }.count == 1, "hello not q
 check(helperVersion(nil) == "dev" && helperVersion("") == "dev" && helperVersion("0.1.0") == "0.1.0", "version fallback")
 check(isSwitchName("Twindesk PC 1") && isSwitchName("Twindesk PC 2"), "switch names")
 check(!isSwitchName("Twindesk setup") && !isSwitchName(nil) && !isSwitchName("Magic Keyboard"), "not the switch")
+check(pcLabel(fromName: "Twindesk PC 2") == "PC 2" && pcLabel(fromName: "Twindesk PC 1") == "PC 1", "PC from the name")
+check(pcLabel(fromName: nil) == "?" && pcLabel(fromName: "Twindesk") == "?", "no PC in the name")
 
 print("\(total) checks, \(failed) failed")
 if failed > 0 {

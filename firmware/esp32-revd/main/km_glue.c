@@ -294,12 +294,15 @@ bool km_glue_cmd(const char *line) {
     }
     case 'W': s_cfg.wheel_rel[pc] ^= 1; break;
     case 'K': s_cfg.swap_cmd[pc] ^= 1; break;  // K<pc>: swap Alt and Win/Cmd on that PC (or not)
-    case 'R':  // R<pc>: relative pointer on that PC (or not); R<pc> rel / R<pc> abs sets it
-        if (!strncmp(a, "rel", 3)) s_cfg.rel_ptr[pc] = 1;
-        else if (!strncmp(a, "abs", 3)) s_cfg.rel_ptr[pc] = 0;
-        else s_cfg.rel_ptr[pc] ^= 1;
+    case 'R': {  // R<pc>: relative pointer on that PC (or not); R<pc> rel / R<pc> abs sets it
+        // The Mac helper sends it on every connect: the same value again does nothing (no flash write,
+        // and no entry push that would throw the cursor against the screen edge).
+        uint8_t v = !strncmp(a, "rel", 3) ? 1 : !strncmp(a, "abs", 3) ? 0 : !s_cfg.rel_ptr[pc];
+        if (v == s_cfg.rel_ptr[pc]) { save = false; break; }
+        s_cfg.rel_ptr[pc] = v;
         s_enter[pc] = true;
         break;
+    }
     case 'N':  // N!: back to a new switch's PC settings (OS, side, screens, pointer); pairings stay
         if (strcmp(a, "!")) { printf("N! resets the PC settings\n"); save = false; break; }
         cfg_default();
@@ -316,9 +319,12 @@ bool km_glue_cmd(const char *line) {
             s_cfg.pc2_side = 0;
             km_core_set_side(0);
         } else if (*a == '<' || *a == '>') {
-            s_cfg.pc2_side = *a == '>' ? +1 : -1;
+            int8_t side = *a == '>' ? +1 : -1;
+            if (side == s_cfg.pc2_side) { save = false; break; }  // the same again (helper, setup page)
+            s_cfg.pc2_side = side;
             km_core_set_side(s_cfg.pc2_side);
         } else if (sscanf(a, "%ux%u", &w, &h) == 2 && w >= 100 && h >= 100 && w < 30000 && h < 30000) {
+            if (w == s_cfg.w[pc] && h == s_cfg.h[pc]) { save = false; break; }  // the same again
             s_cfg.w[pc] = (uint16_t)w;
             s_cfg.h[pc] = (uint16_t)h;
             km_core_set_screen((uint8_t)pc, (uint16_t)w, (uint16_t)h);
