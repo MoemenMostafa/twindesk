@@ -121,15 +121,19 @@ static void qos_done(void *p) {
 }
 
 // A Classic mouse went into sniff mode (8.75 ms) and its reports reached us unevenly: 25 % more
-// than 15 ms apart, felt as stutter on Linux (and lag on the Mac, which smooths it). Keep a Classic
-// device without keyboard LEDs (a mouse) out of sniff; keyboards keep it for their battery.
+// than 15 ms apart, felt as stutter on Linux (and lag on the Mac, which smooths it). A Classic
+// keyboard in sniff (22.5 ms) typed with visible lag on both PCs (bench, 2026-12-13; same lag next
+// to the board, gone without sniff). So no Classic device sniffs: it costs the keyboard some battery,
+// which a switch at the desk can afford. Only the mouse gets the 2.5 ms polling QoS.
 void bt_hid_open_hook(const uint8_t bda[6], uint8_t transport, bool kbd_leds) {
-    if (transport != ESP_HID_TRANSPORT_BT || kbd_leds) return;
+    if (transport != ESP_HID_TRANSPORT_BT) return;
     uint16_t policy = HCI_ENABLE_MASTER_SLAVE_SWITCH;
     uint8_t b[6];
     memcpy(b, bda, 6);
     uint8_t st = BTM_SetLinkPolicy(b, &policy);
-    ESP_LOGI("main", "mouse %02x:%02x:%02x:%02x:%02x:%02x: sniff mode off (%d)", b[0], b[1], b[2], b[3], b[4], b[5], st);
+    ESP_LOGI("main", "%s %02x:%02x:%02x:%02x:%02x:%02x: sniff mode off (%d)", kbd_leds ? "keyboard" : "mouse",
+             b[0], b[1], b[2], b[3], b[4], b[5], st);
+    if (kbd_leds) return;  // keyboards: no sniff, default polling
     flow_spec_t f = {.service_type = 2 /* guaranteed */, .token_rate = 1000, .peak_bandwidth = 0,
                      .latency = 2500, .delay_variation = 0xFFFFFFFF};
     ESP_LOGI("main", "mouse QoS: asking for 2.5 ms polling (%d)", BTM_SetQoS(b, &f, qos_done));
