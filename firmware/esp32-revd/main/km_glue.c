@@ -3,6 +3,7 @@
 // reports go out over BLE to PC 1 (hogp slot 0) or PC 2 (slot 1).
 
 #include "km_glue.h"
+#include "keymap_us.h"
 #include "sdkconfig.h"
 
 #include <math.h>
@@ -334,14 +335,34 @@ bool km_glue_cmd(const char *line) {
     return ok;
 }
 
-// From the setup page on PC `pc` (0 or 1): "os linux|mac|win", "screen <w>x<h>" (its whole desktop),
-// "other left|right" (where the other PC's screen is), "speed <v>" (its OS speed setting).
+// The Mac helper app says hello on that PC's link ("helper <version>"): first on every connect, then
+// every 30 s. Right Ctrl + S has nothing to install there while hellos keep coming (75 s: two missed),
+// so an ESP32 restart under a link that stays up learns it again, and a quit helper is forgotten.
+// Also forgotten when that PC's link drops (km_glue_pc_down).
+#define HELPER_ALIVE_S 75
+static volatile uint32_t s_helper_at[2];  // boot seconds + 1 of the last hello; 0: none
+static uint32_t now_s(void) { return (uint32_t)(esp_timer_get_time() / 1000000); }
+static bool helper_running(int pc) { return s_helper_at[pc] && now_s() + 1 - s_helper_at[pc] < HELPER_ALIVE_S; }
+
+void km_glue_pc_down(int pc) {
+    if (pc < 0 || pc > 1 || !s_helper_at[pc]) return;
+    s_helper_at[pc] = 0;
+    ESP_LOGI(TAG, "PC %d gone: the helper will say hello again when it reconnects", pc + 1);
+}
+
+// From the setup page or the Mac helper on PC `pc` (0 or 1): "os linux|mac|win", "screen <w>x<h>"
+// (its whole desktop), "other left|right" (where the other PC's screen is), "speed <v>" (its OS speed
+// setting), "pointer rel|abs", "helper <version>" (the Mac helper is running there).
 void km_glue_setup(int pc, const char *line) {
     if (pc < 0 || pc > 1) return;
     char cmd[48];
     const char *a = strchr(line, ' ');
     a = a ? a + 1 : "";
     ESP_LOGI(TAG, "setup from PC %d: %s", pc + 1, line);
+    if (!strncmp(line, "helper ", 7)) {
+        s_helper_at[pc] = now_s() + 1;
+        return;
+    }
     if (!strncmp(line, "os ", 3)) snprintf(cmd, sizeof(cmd), "o%d %s", pc + 1, a);
     else if (!strncmp(line, "screen ", 7)) snprintf(cmd, sizeof(cmd), "L%d %s", pc + 1, a);
     else if (!strncmp(line, "speed ", 6)) snprintf(cmd, sizeof(cmd), "S%d %s", pc + 1, a);
@@ -418,12 +439,15 @@ static void out_switch(uint8_t pc) {
     ESP_LOGI(TAG, "active: PC %d", pc + 1);
 }
 
-// ---------------------------------------------------------------- Right Ctrl + S: open the setup page
-// The switch is the PC's keyboard, so it opens the browser and types the page's address itself, by
-// the PC's OS profile. The address carries the PC number, OS and side, so the page asks nothing and
-// offers only this PC's "Twindesk" device. Typed as a US layout.
+// ---------------------------------------------------------------- Right Ctrl + S: set up this PC
+// The switch is the PC's keyboard, so it types what sets the PC up itself, by the PC's OS profile.
+// Linux, Windows: it opens the browser on the setup page. The address carries the PC number, OS and
+// side, so the page asks nothing and offers only this PC's "Twindesk" device.
+// Mac: the page can't reach the switch there, the helper app does. It opens Terminal and types the
+// helper's install command, without Enter: the owner reads it and presses Enter. Nothing when the
+// helper already runs on that PC's link. Typed as a US layout (keymap_us).
 #define SETUP_URL "https://moemenmostafa.github.io/edge-km-setup/"
-#define M_SHIFT 0x02
+#define MAC_INSTALL "curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh"
 #define M_ALT 0x04
 #define M_GUI 0x08
 
@@ -447,33 +471,10 @@ static void tap(uint8_t pc, uint8_t mods, uint8_t code) {
 
 static volatile bool s_setup_busy;  // one setup page at a time: repeated presses would type over each other
 
-static bool usage_of(char c, uint8_t *mods, uint8_t *code) {
-    static const char SHIFTED_DIGITS[] = ")!@#$%^&*(";
-    *mods = 0;
-    if (c >= 'a' && c <= 'z') { *code = 0x04 + (c - 'a'); return true; }
-    if (c >= 'A' && c <= 'Z') { *mods = M_SHIFT; *code = 0x04 + (c - 'A'); return true; }
-    if (c >= '1' && c <= '9') { *code = 0x1E + (c - '1'); return true; }
-    if (c == '0') { *code = 0x27; return true; }
-    for (int i = 0; i < 10; i++)
-        if (c == SHIFTED_DIGITS[i]) { *mods = M_SHIFT; *code = i == 0 ? 0x27 : 0x1E + (i - 1); return true; }
-    switch (c) {
-    case ' ': *code = 0x2C; return true;
-    case '-': *code = 0x2D; return true;
-    case '_': *mods = M_SHIFT; *code = 0x2D; return true;
-    case '=': *code = 0x2E; return true;
-    case '.': *code = 0x37; return true;
-    case '/': *code = 0x38; return true;
-    case '?': *mods = M_SHIFT; *code = 0x38; return true;
-    case ':': *mods = M_SHIFT; *code = 0x33; return true;
-    case ',': *code = 0x36; return true;
-    }
-    return false;
-}
-
 static void type_str(uint8_t pc, const char *t) {
     for (; *t; t++) {
         uint8_t m, k;
-        if (usage_of(*t, &m, &k)) tap(pc, m, k);
+        if (keymap_us(*t, &m, &k)) tap(pc, m, k);
     }
 }
 
@@ -487,18 +488,26 @@ static void setup_task(void *arg) {
     int n = snprintf(url, sizeof(url), SETUP_URL "?pc=%d&os=%s", pc + 1, os);
     if (s_cfg.pc2_side && n > 0 && n < (int)sizeof(url))  // not learned yet: the page leaves it alone
         snprintf(url + n, sizeof(url) - n, "&other=%s", other_right ? "right" : "left");
-    ESP_LOGI(TAG, "PC %d (%s): opening %s", pc + 1, os, url);
+    if (!is_mac(kind)) ESP_LOGI(TAG, "PC %d (%s): opening %s", pc + 1, os, url);
     const uint8_t ENTER = 0x28;
     if (is_mac(kind)) {
-        tap(pc, M_GUI, 0x2C);  // Cmd+Space: Spotlight
-        vTaskDelay(pdMS_TO_TICKS(700));
-        type_str(pc, "Google Chrome");
-        vTaskDelay(pdMS_TO_TICKS(400));
-        tap(pc, 0, ENTER);
-        vTaskDelay(pdMS_TO_TICKS(2000));
-        tap(pc, M_GUI, 0x17);  // Cmd+T: new tab, address bar focused
-        vTaskDelay(pdMS_TO_TICKS(500));
-        type_str(pc, url);
+        if (helper_running(pc)) {
+            ESP_LOGI(TAG, "PC %d: the Twindesk helper is running, nothing to install", pc + 1);
+        } else {
+            ESP_LOGI(TAG, "PC %d (mac): typing the helper's install command in Terminal", pc + 1);
+            tap(pc, M_GUI, 0x2C);  // Cmd+Space: Spotlight
+            vTaskDelay(pdMS_TO_TICKS(1000));  // a cold Spotlight is slow: the Enter below must not reach another app
+            type_str(pc, "Terminal");
+            vTaskDelay(pdMS_TO_TICKS(800));  // let the results settle on Terminal
+            tap(pc, 0, ENTER);
+            vTaskDelay(pdMS_TO_TICKS(2500));
+            tap(pc, M_GUI, 0x11);  // Cmd+N: a fresh window, not a program running in an old one
+            vTaskDelay(pdMS_TO_TICKS(1000));
+            type_str(pc, MAC_INSTALL);  // no Enter: the owner reads it first
+        }
+        s_setup_busy = false;
+        vTaskDelete(NULL);
+        return;
     } else if (kind == CURVE_WINDOWS) {
         tap(pc, M_GUI, 0x15);  // Win+R: Run
         vTaskDelay(pdMS_TO_TICKS(800));
@@ -517,12 +526,14 @@ static void setup_task(void *arg) {
 }
 
 void km_glue_open_setup(void) {
-    // "Twindesk setup" shows up for the page to connect to, for 3 minutes
+    // "Twindesk setup" shows up for the page to connect to, for 3 minutes (not on a Mac: no page there)
+    if (!is_mac(s_cfg.curve[km_core_active()].kind)) {
 #if CONFIG_KM_PCS_VIA_C3
-    setup_dev_window(180);
+        setup_dev_window(180);
 #else
-    hogp_setup_window(180);
+        hogp_setup_window(180);
 #endif
+    }
     if (s_setup_busy) return;
     s_setup_busy = true;
     xTaskCreate(setup_task, "setup", 3072, (void *)(intptr_t)km_core_active(), 4, NULL);

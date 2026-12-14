@@ -23,4 +23,5 @@ firmware/flash/*.bin
 firmware/tests/test_track
 firmware/tests/test_led
 firmware/tests/test_bridge
+firmware/tests/test_keymap
 firmware/esp32-revd/sdkconfig.onechip

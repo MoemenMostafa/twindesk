@@ -77,6 +77,8 @@ static void rx_task(void *arg) {
             if (f->type == KM_T_PC_STATUS && f->len >= 1) {
                 if (f->payload[0] != s_ready_bits)
                     ESP_LOGI(TAG, "C3: PC 1 %s, PC 2 %s", f->payload[0] & 1 ? "ready" : "-", f->payload[0] & 2 ? "ready" : "-");
+                for (int pc = 0; pc < 2; pc++)
+                    if ((s_ready_bits & (1u << pc)) && !(f->payload[0] & (1u << pc))) km_glue_pc_down(pc);
                 s_ready_bits = f->payload[0];
                 s_last_status = esp_timer_get_time();
             } else if (f->type == KM_T_PC_LEDS && f->len >= 2) {
