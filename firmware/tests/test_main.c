@@ -194,6 +194,24 @@ static void test_core(void) {
     CHECK(o.keys[0] == 0);
     km_core_kbd(0x02, 0, none, 4300);
 
+    // Right Ctrl + Shift (either) + S: the same, first setting that PC's keyboard to German
+    o.act = 0;
+    km_core_kbd(0x02, 0x10 | 0x02, none, 4400);
+    km_core_kbd(0x02, 0x10 | 0x02, ks, 4450);
+    CHECK(o.act == KM_ACT_SETUP_DE);
+    CHECK(o.keys[0] == 0);
+    km_core_kbd(0x02, 0, none, 4500);
+    o.act = 0;
+    km_core_kbd(0x02, 0x10 | 0x20, none, 4600);
+    km_core_kbd(0x02, 0x10 | 0x20, ks, 4650);
+    CHECK(o.act == KM_ACT_SETUP_DE);
+    km_core_kbd(0x02, 0, none, 4700);
+    // S alone, or with Shift alone, is just typing
+    o.act = 0;
+    km_core_kbd(0x02, 0x02, ks, 4800);
+    CHECK(o.act == 0);
+    km_core_kbd(0x02, 0, none, 4900);
+
     // game mode sends relative movement and never switches
     km_core_set_game(true);
     int before = o.rel;

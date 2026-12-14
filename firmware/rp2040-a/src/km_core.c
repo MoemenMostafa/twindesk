@@ -6,6 +6,7 @@
 #define MAX_SRC 16
 
 #define MOD_RCTRL   0x10u
+#define MOD_SHIFTS  0x22u  // left and right Shift
 #define KEY_G       0x0Au
 #define KEY_P       0x13u
 #define KEY_F12     0x45u
@@ -243,7 +244,7 @@ static void hotkeys(uint8_t old_mods, const uint8_t old_keys[6], uint8_t mods, c
         if (k == KEY_G) { km_core_set_game(!s.game); a = 0; }
         else if (k == KEY_P) a = KM_ACT_PAIR;
         else if (k == KEY_F12) a = KM_ACT_FORGET;
-        else if (k == KEY_S) a = KM_ACT_SETUP;
+        else if (k == KEY_S) a = (mods & MOD_SHIFTS) ? KM_ACT_SETUP_DE : KM_ACT_SETUP;
         else continue;
         for (int c = 0; c < 6; c++) if (!s.combo_keys[c]) { s.combo_keys[c] = k; break; }
         if (a && s.out.on_action) s.out.on_action(a);

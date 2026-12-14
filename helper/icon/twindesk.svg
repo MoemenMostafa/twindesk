@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Twindesk app icon: two screens, the pointer crossing between them</title>
+  <!-- the tile sits inside macOS's icon grid (824 of 1024), like the system's own icons -->
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#0F6E56"/>
+  <g transform="translate(100 100) scale(8.583)">
+    <g fill="none" stroke="#fff" stroke-width="5" stroke-linejoin="round">
+      <rect x="13" y="22" width="31" height="52" rx="5"/>
+      <rect x="52" y="22" width="31" height="52" rx="5"/>
+    </g>
+    <path d="M40 33l26 19-11 2.6 7 12.5-5.6 3-7-12.6L40 66z" fill="#fff" stroke="#0F6E56" stroke-width="3" stroke-linejoin="round"/>
+  </g>
+</svg>

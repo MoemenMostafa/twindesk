@@ -1,0 +1,228 @@
+# Tests for the Linux helper's pure logic. Run: python3 -I -m unittest discover -s helper/linux -v
+import os
+import sys
+import unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import twindesk_helper as th  # noqa: E402
+
+CASES = os.path.join(HERE, "..", "cases.txt")
+UPDATE_CASES = os.path.join(HERE, "..", "update-cases.txt")
+
+
+class SharedCases(unittest.TestCase):
+    def test_every_case(self):
+        cases = th.read_cases(CASES)
+        self.assertGreaterEqual(len(cases), 10)
+        for c in cases:
+            with self.subTest(c["name"]):
+                got = th.setup_lines(c["os"], c["rects"], c["side"], c["version"], c["speed"], c["layout"])
+                self.assertEqual(got, c["expected"])
+
+
+class Pure(unittest.TestCase):
+    def test_pc_label(self):
+        self.assertEqual(th.pc_label("Twindesk PC 2"), "PC 2")
+        self.assertEqual(th.pc_label("Twindesk PC 1"), "PC 1")
+        self.assertEqual(th.pc_label(None), "?")
+        self.assertEqual(th.pc_label("Twindesk"), "?")
+        self.assertEqual(th.pc_label("Twindesk setup"), "?")
+
+    def test_layout_from_xkb(self):
+        self.assertEqual(th.layout_from_xkb("de"), "de")
+        self.assertEqual(th.layout_from_xkb("de+nodeadkeys"), "de")
+        self.assertEqual(th.layout_from_xkb("us"), "us")
+        self.assertEqual(th.layout_from_xkb("us+intl"), "us")
+        self.assertEqual(th.layout_from_xkb("us(altgr-intl)"), "us")
+        self.assertIsNone(th.layout_from_xkb("fr"))
+        self.assertIsNone(th.layout_from_xkb("dvorak"))
+        self.assertIsNone(th.layout_from_xkb(""))
+        self.assertIsNone(th.layout_from_xkb(None))
+
+    def test_desktop_size(self):
+        self.assertEqual(th.desktop_size([]), (0, 0))
+        self.assertEqual(th.desktop_size([(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]), (3840, 1080))
+
+    def test_importable_without_gi(self):
+        self.assertNotIn("gi", sys.modules)
+
+
+class DesktopSettings(unittest.TestCase):
+    def test_accel_speed(self):
+        self.assertEqual(th.accel_speed(0.0, "default"), 0.0)
+        self.assertEqual(th.accel_speed(-0.4, "adaptive"), -0.4)
+        self.assertIsNone(th.accel_speed(0.5, "flat"))
+        self.assertIsNone(th.accel_speed(None, "default"))
+
+    def test_gnome_layout(self):
+        self.assertEqual(th.gnome_layout([], [("xkb", "us")]), "us")
+        self.assertEqual(th.gnome_layout([("xkb", "de+nodeadkeys"), ("xkb", "us")], [("xkb", "us")]), "de")
+        self.assertIsNone(th.gnome_layout([("ibus", "anthy")], [("xkb", "us")]))
+        self.assertIsNone(th.gnome_layout([], []))
+
+    def test_kde_speed(self):
+        text = ("[Mouse]\ncursorTheme=breeze\n\n"
+                "[Libinput][1133][16495][Logitech MX Master]\nPointerAcceleration=0.6\n\n"
+                "[Libinput][4660][22136][Twindesk PC 1 Mouse]\nPointerAcceleration=-0.200\n"
+                "PointerAccelerationProfile=2\n")
+        self.assertEqual(th.kde_speed(text), -0.2)
+        flat = "[Libinput][1][2][Twindesk PC 2]\nPointerAcceleration=0.3\nPointerAccelerationProfile=1\n"
+        self.assertIsNone(th.kde_speed(flat))
+        self.assertEqual(th.kde_speed("[Libinput][1][2][Twindesk PC 2]\nNaturalScroll=true\n"), 0.0)
+        self.assertIsNone(th.kde_speed("[Mouse]\nX=1\n"))
+        self.assertIsNone(th.kde_speed(""))
+
+    def test_kde_layout(self):
+        self.assertEqual(th.kde_layout("[Layout]\nDisplayNames=,\nLayoutList=de,us\nUse=true\n"), "de")
+        self.assertIsNone(th.kde_layout("[Layout]\nLayoutList=fr\n"))
+        self.assertIsNone(th.kde_layout("[Layout]\nUse=false\n"))
+
+    def test_xkb_query_layout(self):
+        self.assertEqual(th.xkb_query_layout("rules:      evdev\nmodel:      pc105\nlayout:     us,de\n"), "us")
+        self.assertIsNone(th.xkb_query_layout("rules: evdev\n"))
+
+
+class Review(unittest.TestCase):
+    def test_x11_screens_in_device_pixels(self):
+        # GTK gives application pixels (device / scale); on X11 the pointer moves in device pixels
+        self.assertEqual(th.screen_rect(0, 0, 1920, 1080, 2, "x11"), (0, 0, 3840, 2160))
+        self.assertEqual(th.screen_rect(1920, 0, 1280, 720, 2, "x11"), (3840, 0, 2560, 1440))
+        self.assertEqual(th.screen_rect(0, 0, 1920, 1080, 2, "wayland"), (0, 0, 1920, 1080))
+        self.assertEqual(th.screen_rect(0, 0, 1920, 1080, 1, "x11"), (0, 0, 1920, 1080))
+
+    def test_speed_source_by_desktop(self):
+        self.assertEqual(th.speed_source("ubuntu:GNOME"), "org.gnome.desktop.peripherals.mouse")
+        self.assertEqual(th.speed_source("GNOME"), "org.gnome.desktop.peripherals.mouse")
+        self.assertEqual(th.speed_source("Budgie:GNOME"), "org.gnome.desktop.peripherals.mouse")
+        self.assertEqual(th.speed_source("X-Cinnamon"), "org.cinnamon.desktop.peripherals.mouse")
+        self.assertEqual(th.speed_source("KDE"), "kde")
+        self.assertIsNone(th.speed_source("XFCE"))
+        self.assertIsNone(th.speed_source("MATE"))
+        self.assertIsNone(th.speed_source(""))
+
+    def test_failed_full_send_looks_for_the_switch_again(self):
+        class Refusing:
+            def write(self, path, line):
+                return False
+
+        class Desk:
+            def screens(self): return [(0, 0, 1920, 1080)]
+            def speed(self): return 0.0
+            def layout(self): return "de"  # changed since the last set: tick sends the full set
+
+        h = object.__new__(th.Helper)
+        h.switch, h.desktop = Refusing(), Desk()
+        h.target = ("/org/bluez/hci0/dev_X", "Twindesk PC 1", "/org/bluez/hci0/dev_X/service1/char2")
+        h.last_sent = ["helper dev", "os linux", "speed 0", "screen 1920x1080", "layout us"]
+        h.tick()
+        self.assertIsNone(h.target)
+
+
+class Update(unittest.TestCase):
+    def test_shared_update_cases(self):
+        n = 0
+        with open(UPDATE_CASES, encoding="utf-8") as f:
+            for raw in f:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                url, current, latest, update = [x.strip() for x in line.split("|")]
+                with self.subTest(url=url, current=current):
+                    got = th.release_version(url)
+                    self.assertEqual(got, None if latest == "-" else latest)
+                    self.assertEqual(th.should_update(got, current), update == "yes")
+                n += 1
+        self.assertGreaterEqual(n, 8)
+
+    def _helper_file(self, version):
+        import tempfile
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d)
+        path = os.path.join(d, "twindesk-helper")
+        with open(path, "w") as f:
+            f.write('#!/usr/bin/python3\nVERSION = "%s"  # set by the release build\n' % version)
+        os.chmod(path, 0o755)
+        return path
+
+    def test_install_update_replaces_the_helper(self):
+        path = self._helper_file("0.2.0")
+        new = b'#!/usr/bin/python3\nVERSION = "0.2.1"  # set by the release build\nprint(1)\n'
+        th.install_update(path, new, "0.2.1")
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), new)
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o755)
+        self.assertEqual(os.listdir(os.path.dirname(path)), ["twindesk-helper"])
+
+    def test_install_update_refuses_what_is_not_that_helper(self):
+        path = self._helper_file("0.2.0")
+        for bad in (b"<html>rate limited</html>", b'VERSION = "0.2.2"\n', b'VERSION = "0.2.1"\n  bad indent(\n'):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    th.install_update(path, bad, "0.2.1")
+                with open(path) as f:
+                    self.assertIn('VERSION = "0.2.0"', f.read())
+                self.assertEqual(os.listdir(os.path.dirname(path)), ["twindesk-helper"])
+
+    def test_update_once(self):
+        path = self._helper_file("0.2.0")
+        asked = []
+        new = b'VERSION = "0.2.1"  # set by the release build\n'
+
+        def download(url):
+            asked.append(url)
+            return new
+
+        got = th.update_once("0.2.0", path, lambda: "0.2.1", download)
+        self.assertEqual(got, "0.2.1")
+        self.assertEqual(asked, [th.RELEASES + "/download/helper-v0.2.1/twindesk-helper"])
+        with open(path, "rb") as f:
+            self.assertEqual(f.read(), new)
+
+    def test_update_once_does_nothing_when_current_or_dev(self):
+        path = self._helper_file("0.2.1")
+
+        def download(url):
+            raise AssertionError("downloaded")
+
+        self.assertIsNone(th.update_once("0.2.1", path, lambda: "0.2.1", download))
+        self.assertIsNone(th.update_once("0.2.1", path, lambda: None, download))
+
+        def no_lookup():
+            raise AssertionError("looked up")
+
+        self.assertIsNone(th.update_once("dev", path, no_lookup, download))
+
+
+    def _worker(self, update_once):
+        class GLib:
+            idle = []
+
+            @classmethod
+            def idle_add(cls, fn, *args):
+                cls.idle.append((fn, args))
+
+        h = object.__new__(th.Helper)
+        h.GLib = GLib
+        real = th.update_once
+        th.update_once = update_once
+        try:
+            h._update_worker()
+        finally:
+            th.update_once = real
+        return h, GLib.idle
+
+    def test_update_worker_restarts_after_an_install(self):
+        h, idle = self._worker(lambda *a: "0.2.1")
+        self.assertEqual(idle, [(h._restart, (os.path.realpath(th.__file__),))])
+
+    def test_update_worker_keeps_running_on_errors(self):
+        def offline(*a):
+            raise OSError("no network")
+
+        self.assertEqual(self._worker(offline)[1], [])
+        self.assertEqual(self._worker(lambda *a: None)[1], [])
+
+
+if __name__ == "__main__":
+    unittest.main()

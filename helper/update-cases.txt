@@ -1,0 +1,14 @@
+# When a helper updates itself: one case per line, shared by the Mac (Swift) and Linux (Python) tests.
+# The helper asks for releases/latest; GitHub redirects to the release page, whose tag names the version.
+# release page it landed on | running version | version read (- for none) | update? yes|no
+https://github.com/MoemenMostafa/edge-km-setup/releases/tag/helper-v0.2.1 | 0.2.0 | 0.2.1 | yes
+https://github.com/MoemenMostafa/edge-km-setup/releases/tag/helper-v0.2.0 | 0.2.0 | 0.2.0 | no
+https://github.com/MoemenMostafa/edge-km-setup/releases/tag/helper-v0.10.0 | 0.9.3 | 0.10.0 | yes
+https://github.com/MoemenMostafa/edge-km-setup/releases/tag/helper-v1.0 | 0.9.3 | 1.0 | yes
+https://github.com/MoemenMostafa/edge-km-setup/releases/tag/helper-v0.1.9 | 0.2.0 | 0.1.9 | no
+https://github.com/MoemenMostafa/edge-km-setup/releases/tag/helper-v0.2.1 | dev | 0.2.1 | no
+https://github.com/MoemenMostafa/edge-km-setup/releases | 0.2.0 | - | no
+https://github.com/MoemenMostafa/edge-km-setup/releases/tag/mac-v0.3.0 | 0.2.0 | - | no
+https://github.com/MoemenMostafa/edge-km-setup/releases/tag/helper-v0.3.0-beta | 0.2.0 | - | no
+https://github.com/MoemenMostafa/edge-km-setup/releases/tag/helper-v0.2.0 | 0.2 | 0.2.0 | no
+https://github.com/MoemenMostafa/edge-km-setup/releases/tag/helper-v0.2.0.1 | 0.2 | 0.2.0.1 | yes

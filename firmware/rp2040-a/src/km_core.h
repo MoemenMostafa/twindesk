@@ -32,6 +32,7 @@ typedef enum {
     KM_ACT_LOCK_ON = 5,
     KM_ACT_LOCK_OFF = 6,
     KM_ACT_SETUP = 7,       // Right Ctrl + S: open the setup page on the active PC
+    KM_ACT_SETUP_DE = 8,    // Right Ctrl + Shift + S: the same, first setting that PC's keyboard to German
 } km_action_t;
 
 typedef struct {

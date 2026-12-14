@@ -12,6 +12,8 @@
 	<string>io.github.moemenmostafa.twindesk</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
+	<key>CFBundleIconFile</key>
+	<string>Twindesk</string>
 	<key>CFBundleName</key>
 	<string>Twindesk</string>
 	<key>CFBundlePackageType</key>

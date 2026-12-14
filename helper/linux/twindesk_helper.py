@@ -1,0 +1,583 @@
+#!/usr/bin/python3
+"""Twindesk for Linux: tells the switch about this PC (screens, OS, mouse speed, keyboard layout, and
+that a helper runs here), over the Bluetooth link the PC already has to "Twindesk PC n".
+
+Writes setup lines without response to the switch's setup characteristic; never reads, pairs or
+disconnects. Once a day it looks for a newer release and, if there is one, replaces itself and
+restarts. The pure part (the lines, the update logic) is importable without PyGObject, for tests.
+"""
+import ast
+import math
+import os
+import re
+import sys
+
+VERSION = "dev"  # set by the release build
+RELEASES = "https://github.com/MoemenMostafa/edge-km-setup/releases"
+
+SETUP_SERVICE = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e01"
+SETUP_CHAR = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e02"
+
+
+# ---- pure logic (tested by test_twindesk_helper.py against ../cases.txt) ----
+
+def desktop_size(rects):
+    """The bounding box of all screens (x, y, w, h), rounded; (0, 0) with none."""
+    if not rects:
+        return (0, 0)
+    x0 = min(r[0] for r in rects)
+    y0 = min(r[1] for r in rects)
+    x1 = max(r[0] + r[2] for r in rects)
+    y1 = max(r[1] + r[3] for r in rects)
+    # halves round up, as Swift's .rounded() and C#'s MidpointRounding.AwayFromZero do
+    return (int(math.floor(x1 - x0 + 0.5)), int(math.floor(y1 - y0 + 0.5)))
+
+
+def setup_lines(os_name, rects, side=None, version=None, speed=None, layout=None):
+    """The lines for the switch, in protocol order. `pointer` only for a Mac (abs with one screen)."""
+    lines = []
+    if version:
+        lines.append("helper %s" % version)
+    lines.append("os %s" % os_name)
+    if speed is not None:
+        lines.append("speed %g" % speed)
+    if rects:
+        w, h = desktop_size(rects)
+        lines.append("screen %dx%d" % (w, h))
+        if os_name == "mac":
+            lines.append("pointer rel" if len(rects) > 1 else "pointer abs")
+    if side in ("left", "right"):
+        lines.append("other %s" % side)
+    if layout in ("us", "de"):
+        lines.append("layout %s" % layout)
+    return lines
+
+
+def pc_label(name):
+    """'Twindesk PC 2' -> 'PC 2'; anything else '?'."""
+    m = re.fullmatch(r"Twindesk (PC \d)", name or "")
+    return m.group(1) if m else "?"
+
+
+def layout_from_xkb(name):
+    """An xkb layout ('de', 'us+intl', 'us(altgr-intl)') -> 'us' or 'de'; others None."""
+    base = re.split(r"[+(]", name or "", maxsplit=1)[0].strip()
+    return base if base in ("us", "de") else None
+
+
+def read_cases(path):
+    """helper/cases.txt rows as dicts (see the file's header for the format)."""
+    cases = []
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            p = [x.strip() for x in line.split("|")]
+            if len(p) != 8:
+                raise ValueError("bad case line: %r" % line)
+            rects = [tuple(float(v) for v in r.split(",")) for r in p[2].split(";") if r]
+            cases.append({
+                "name": p[0], "os": p[1], "rects": rects, "side": p[3] or None,
+                "version": p[4] or None, "speed": float(p[5]) if p[5] else None,
+                "layout": p[6] or None, "expected": [x for x in p[7].split(";") if x],
+            })
+    return cases
+
+
+# ---- desktop settings (pure parsers; the runtime feeds them) ----
+
+def screen_rect(x, y, w, h, scale, session):
+    """A monitor in the units the pointer moves in. GTK gives application pixels (device pixels / the
+    scale factor): right on Wayland, where the pointer moves in logical pixels, but on X11 the pointer
+    moves in device pixels, so a 200% screen there is twice what GTK says."""
+    if session == "x11" and scale and scale > 1:
+        return (x * scale, y * scale, w * scale, h * scale)
+    return (x, y, w, h)
+
+
+def speed_source(desktop):
+    """Where this desktop keeps the mouse speed (XDG_CURRENT_DESKTOP): a gsettings schema, 'kde', or
+    None when the helper can't know it (then it sends no speed). Cinnamon also has GNOME's schema
+    installed, untouched, so the desktop decides, not which schema exists."""
+    parts = (desktop or "").split(":")
+    if "X-Cinnamon" in parts or "Cinnamon" in parts:
+        return "org.cinnamon.desktop.peripherals.mouse"
+    if "KDE" in parts:
+        return "kde"
+    if "GNOME" in parts or "Unity" in parts:
+        return "org.gnome.desktop.peripherals.mouse"
+    return None
+
+
+def accel_speed(speed, profile):
+    """The libinput speed to send (-1..1), or None with acceleration off (flat profile) or unknown."""
+    if speed is None or profile == "flat":
+        return None
+    return float(speed)
+
+
+def gnome_layout(mru, sources):
+    """GNOME input sources [('xkb', 'de'), ...]: the one in use (MRU first) as 'us'/'de', else None."""
+    pick = (mru or sources or [None])[0]
+    if not pick or pick[0] != "xkb":
+        return None
+    return layout_from_xkb(pick[1])
+
+
+def _ini_groups(text):
+    """KDE config text -> [(group header, {key: value})], in order."""
+    groups, cur = [], None
+    for raw in (text or "").splitlines():
+        line = raw.strip()
+        if line.startswith("["):
+            cur = (line, {})
+            groups.append(cur)
+        elif cur is not None and "=" in line:
+            k, v = line.split("=", 1)
+            cur[1][k.strip()] = v.strip()
+    return groups
+
+
+def kde_speed(text):
+    """kcminputrc: the switch's mouse group (name has 'Twindesk'): its PointerAcceleration (libinput
+    default 0 when unset), None with the flat profile (1) or no such group."""
+    for header, keys in _ini_groups(text):
+        if header.startswith("[Libinput]") and "Twindesk" in header:
+            if keys.get("PointerAccelerationProfile") == "1":
+                return None
+            try:
+                return float(keys.get("PointerAcceleration", "0"))
+            except ValueError:
+                return None
+    return None
+
+
+def kde_layout(text):
+    """kxkbrc [Layout] LayoutList: the first layout as 'us'/'de', else None."""
+    for header, keys in _ini_groups(text):
+        if header == "[Layout]" and keys.get("LayoutList"):
+            return layout_from_xkb(keys["LayoutList"].split(",")[0])
+    return None
+
+
+def xkb_query_layout(text):
+    """`setxkbmap -query` output: the first layout as 'us'/'de', else None."""
+    m = re.search(r"^layout:\s*(\S+)", text or "", re.M)
+    return layout_from_xkb(m.group(1).split(",")[0]) if m else None
+
+
+# ---- updates (the logic is pure; the network calls are passed in) ----
+
+def release_version(url):
+    """The version a release page names ('.../releases/tag/helper-v0.2.1' -> '0.2.1'), else None."""
+    m = re.search(r"/releases/tag/helper-v(\d+(?:\.\d+)*)$", url or "")
+    return m.group(1) if m else None
+
+
+def _version_key(v):
+    if not v or not re.fullmatch(r"\d+(?:\.\d+)*", v):
+        return None
+    return tuple(int(x) for x in v.split("."))
+
+
+def should_update(latest, current):
+    """True when the latest release is newer than this helper. A 'dev' build never updates."""
+    a, b = _version_key(latest), _version_key(current)
+    if a is None or b is None:
+        return False
+    n = max(len(a), len(b))  # 0.2 is 0.2.0
+    return a + (0,) * (n - len(a)) > b + (0,) * (n - len(b))
+
+
+def install_update(path, data, version):
+    """Puts `data` (the release's twindesk-helper) in place of the helper at `path`, only when it is
+    Python whose VERSION is `version` (ValueError otherwise, the old file untouched). Written beside
+    it and renamed over it, so the helper is never half written."""
+    try:
+        text = data.decode("utf-8")
+        ast.parse(text)
+    except (UnicodeDecodeError, SyntaxError) as e:
+        raise ValueError("not a Python file: %s" % e)
+    if not re.search(r'^VERSION = "%s"' % re.escape(version), text, re.M):
+        raise ValueError("not the helper %s" % version)
+    tmp = path + ".new"
+    try:
+        with open(tmp, "wb") as f:
+            f.write(data)
+        os.chmod(tmp, 0o755)
+        os.replace(tmp, path)
+    except OSError:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def update_once(current, path, fetch_latest, download):
+    """Looks for a newer release and installs it at `path`: its version, or None when there was
+    nothing newer. Network and install errors raise."""
+    if _version_key(current) is None:
+        return None
+    latest = fetch_latest()
+    if not should_update(latest, current):
+        return None
+    install_update(path, download("%s/download/helper-v%s/twindesk-helper" % (RELEASES, latest)), latest)
+    return latest
+
+
+def fetch_latest(timeout=20):
+    """The latest release's version: releases/latest redirects to the release page."""
+    import urllib.request
+    req = urllib.request.Request(RELEASES + "/latest", method="HEAD",
+                                 headers={"User-Agent": "twindesk-helper/%s" % VERSION})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return release_version(r.geturl())
+
+
+def download(url, timeout=60):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"User-Agent": "twindesk-helper/%s" % VERSION})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read(2 * 1024 * 1024)
+
+
+# ---- runtime (needs PyGObject: Gio, GLib, and Gtk/Gdk 4 or 3 for the screens) ----
+
+HELLO_S = 30   # the switch counts a helper as running for 75 s after a line
+CHECK_S = 5    # look for the switch this often when it isn't found
+DEBOUNCE_MS = 1000
+UPDATE_FIRST_S = 600         # first look for an update 10 min after start (not in the login rush)
+UPDATE_EVERY_S = 24 * 3600   # then once a day
+
+
+def log(msg):
+    print("twindesk-helper: %s" % msg, file=sys.stderr, flush=True)
+
+
+class Desktop:
+    """What this PC's desktop says: screens, mouse speed, keyboard layout."""
+
+    def __init__(self, on_screens_changed):
+        self.on_change = on_screens_changed
+        self.gdk = None
+        self.display = None
+        self.gtk4 = False
+        self._hooked = []
+        self._open_display()
+
+    def _open_display(self):
+        import gi
+        for ver in ("4.0", "3.0"):
+            try:
+                gi.require_version("Gtk", ver)
+                gi.require_version("Gdk", ver)
+                from gi.repository import Gdk, Gtk
+            except (ValueError, ImportError):
+                continue
+            ok = Gtk.init_check() if ver == "4.0" else Gtk.init_check(sys.argv)[0]
+            if not ok:
+                log("no display to read the screens from")
+                return
+            self.gdk, self.gtk4 = Gdk, ver == "4.0"
+            self.display = Gdk.Display.get_default()
+            if self.gtk4:
+                self.display.get_monitors().connect("items-changed", lambda *a: self._changed())
+            else:
+                self.display.get_default_screen().connect("monitors-changed", lambda *a: self._changed())
+            self._hook_monitors()
+            return
+        log("no GTK 4 or 3: screens unknown")
+
+    def _changed(self):
+        self._hook_monitors()
+        self.on_change()
+
+    def _hook_monitors(self):
+        # a scale or mode change keeps the monitor and changes its geometry
+        for mon in self.monitors():
+            if mon not in self._hooked:
+                mon.connect("notify::geometry", lambda *a: self.on_change())
+                self._hooked.append(mon)
+        self._hooked = [m for m in self._hooked if m in self.monitors()]
+
+    def monitors(self):
+        if not self.display:
+            return []
+        if self.gtk4:
+            model = self.display.get_monitors()
+            return [model.get_item(i) for i in range(model.get_n_items())]
+        return [self.display.get_monitor(i) for i in range(self.display.get_n_monitors())]
+
+    def screens(self):
+        """Every monitor as (x, y, w, h) in logical pixels (the units the pointer moves in)."""
+        session = os.environ.get("XDG_SESSION_TYPE", "")
+        return [screen_rect(g.x, g.y, g.width, g.height, mon.get_scale_factor(), session)
+                for mon, g in ((m, m.get_geometry()) for m in self.monitors())]
+
+    @staticmethod
+    def _gsettings(schema_id):
+        from gi.repository import Gio
+        src = Gio.SettingsSchemaSource.get_default()
+        schema = src.lookup(schema_id, True) if src else None
+        return (Gio.Settings.new(schema_id), schema) if schema else (None, None)
+
+    @staticmethod
+    def _read(path):
+        try:
+            with open(os.path.expanduser(path), encoding="utf-8") as f:
+                return f.read()
+        except OSError:
+            return None
+
+    def speed(self):
+        source = speed_source(os.environ.get("XDG_CURRENT_DESKTOP", ""))
+        if source == "kde":
+            return kde_speed(self._read("~/.config/kcminputrc"))
+        if source:
+            s, schema = self._gsettings(source)
+            if s and schema.has_key("speed"):
+                profile = s.get_string("accel-profile") if schema.has_key("accel-profile") else "default"
+                return accel_speed(s.get_double("speed"), profile)
+        return None
+
+    def layout(self):
+        if "KDE" in os.environ.get("XDG_CURRENT_DESKTOP", ""):
+            return kde_layout(self._read("~/.config/kxkbrc"))
+        s, schema = self._gsettings("org.gnome.desktop.input-sources")
+        if s:
+            mru = s.get_value("mru-sources").unpack() if schema.has_key("mru-sources") else []
+            got = gnome_layout(mru, s.get_value("sources").unpack())
+            if got or mru or s.get_value("sources").unpack():
+                return got
+        if os.environ.get("XDG_SESSION_TYPE") == "x11":
+            import subprocess
+            try:
+                out = subprocess.run(["setxkbmap", "-query"], capture_output=True, text=True, timeout=2).stdout
+                return xkb_query_layout(out)
+            except (OSError, subprocess.SubprocessError):
+                return None
+        return None
+
+
+class Switch:
+    """The switch as BlueZ sees it: a connected 'Twindesk PC n' with the setup characteristic."""
+
+    def __init__(self):
+        self.bus = None
+        self._said = None
+
+    def _say_once(self, msg):
+        if msg != self._said:
+            log(msg)
+            self._said = msg
+
+    def find(self):
+        """(device path, name, characteristic path), or None."""
+        from gi.repository import Gio, GLib
+        try:
+            if self.bus is None:
+                self.bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+            objs = self.bus.call_sync("org.bluez", "/", "org.freedesktop.DBus.ObjectManager",
+                                      "GetManagedObjects", None, None, Gio.DBusCallFlags.NONE,
+                                      3000, None).unpack()[0]
+        except GLib.Error as e:
+            self._say_once("Bluetooth not reachable (%s); trying again" % e.message)
+            return None
+        for path, ifs in sorted(objs.items()):
+            d = ifs.get("org.bluez.Device1")
+            if not d or not d.get("Connected") or not d.get("ServicesResolved"):
+                continue
+            if SETUP_SERVICE not in [u.lower() for u in d.get("UUIDs", [])]:
+                continue
+            name = d.get("Name") or d.get("Alias") or ""
+            if name == "Twindesk setup":
+                continue
+            for cpath, cifs in objs.items():
+                c = cifs.get("org.bluez.GattCharacteristic1")
+                if c and cpath.startswith(path + "/") and c.get("UUID", "").lower() == SETUP_CHAR:
+                    self._said = None
+                    return (path, name, cpath)
+        self._say_once("no switch connected")
+        return None
+
+    def write(self, char_path, line):
+        """One line, written without response. False when BlueZ refused it."""
+        from gi.repository import Gio, GLib
+        args = GLib.Variant("(aya{sv})", (list(line.encode()), {"type": GLib.Variant("s", "command")}))
+        try:
+            self.bus.call_sync("org.bluez", char_path, "org.bluez.GattCharacteristic1", "WriteValue",
+                               args, None, Gio.DBusCallFlags.NONE, 3000, None)
+            return True
+        except GLib.Error as e:
+            log("couldn't send %r: %s" % (line, e.message))
+            return False
+
+    def watch(self, on_change):
+        """Calls on_change when a Bluetooth device connects, disconnects or finishes discovery."""
+        if self.bus is None:
+            return
+
+        def changed(_bus, _sender, _path, _iface, _signal, params):
+            iface, props, _ = params.unpack()
+            if iface == "org.bluez.Device1" and ("Connected" in props or "ServicesResolved" in props):
+                on_change()
+
+        self.bus.signal_subscribe("org.bluez", "org.freedesktop.DBus.Properties", "PropertiesChanged",
+                                  None, None, 0, changed)
+
+
+class Helper:
+    def __init__(self):
+        from gi.repository import GLib
+        self.GLib = GLib
+        self.switch = Switch()
+        self.desktop = Desktop(self._screens_changed)
+        self.target = None        # (device path, name, char path) the lines went to
+        self.last_sent = None     # the full set last sent there
+        self._debounce = 0
+        self._recheck = 0
+
+    def lines(self):
+        return setup_lines("linux", self.desktop.screens(), None, VERSION,
+                           self.desktop.speed(), self.desktop.layout())
+
+    def send(self, lines):
+        """The lines to the switch. A refused write drops the target, so the 5 s check looks again."""
+        ok = all(self.switch.write(self.target[2], ln) for ln in lines)
+        if ok:
+            log("%s: %s" % (pc_label(self.target[1]), ", ".join(lines)))
+        else:
+            self.target, self.last_sent = None, None
+        return ok
+
+    def check(self):
+        """Find the switch; on a new connection send the full set."""
+        found = self.switch.find()
+        if found != self.target:
+            self.target, self.last_sent = found, None
+            if found:
+                log("connected to %s" % found[1])
+        if self.target and self.last_sent is None:
+            lines = self.lines()
+            if self.send(lines):
+                self.last_sent = lines
+        return True
+
+    def tick(self):
+        """Every 30 s: the full set when something changed, else the hello alone."""
+        if not self.target:
+            return True
+        lines = self.lines()
+        if lines != self.last_sent:
+            if self.send(lines):
+                self.last_sent = lines
+        elif not self.switch.write(self.target[2], lines[0]):
+            self.target = None
+        return True
+
+    def _screens_changed(self):
+        if self._debounce:
+            self.GLib.source_remove(self._debounce)
+        self._debounce = self.GLib.timeout_add(DEBOUNCE_MS, self._resend_if_changed)
+
+    def _resend_if_changed(self):
+        self._debounce = 0
+        if self.target:
+            lines = self.lines()
+            if lines != self.last_sent and self.send(lines):
+                self.last_sent = lines
+        return False
+
+    def _bt_changed(self):
+        # a reconnect within the 5 s poll would otherwise go unnoticed: look again shortly
+        if not self._recheck:
+            def again():
+                self._recheck = 0
+                self.target = None
+                self.check()
+                return False
+            self._recheck = self.GLib.timeout_add(500, again)
+
+    def _update_check(self):
+        """Looks for an update off the main loop, so the hellos keep going."""
+        import threading
+        threading.Thread(target=self._update_worker, daemon=True).start()
+        return True
+
+    def _update_worker(self):
+        path = os.path.realpath(__file__)
+        try:
+            new = update_once(VERSION, path, fetch_latest, download)
+        except Exception as e:  # network, GitHub or disk: try again tomorrow
+            log("update check failed: %s" % e)
+            return
+        if new:
+            log("updated to %s; restarting" % new)
+            self.GLib.idle_add(self._restart, path)
+
+    def _restart(self, path):
+        """Runs the new helper in this process. The lock file is closed on exec (Python opens files
+        non-inheritable), so the new helper takes the lock."""
+        sys.stderr.flush()
+        os.execv(sys.executable, [sys.executable, path])
+
+    def run(self):
+        self.check()
+        self.switch.watch(self._bt_changed)
+        self.GLib.timeout_add_seconds(CHECK_S, lambda: self.check() if not self.target else True)
+        self.GLib.timeout_add_seconds(HELLO_S, self.tick)
+
+        def first_update_check():
+            self._update_check()
+            self.GLib.timeout_add_seconds(UPDATE_EVERY_S, self._update_check)
+            return False
+
+        self.GLib.timeout_add_seconds(UPDATE_FIRST_S, first_update_check)
+        self.GLib.MainLoop().run()
+
+
+def take_lock():
+    """True when this is the only copy running (the lock lives as long as the process)."""
+    import fcntl
+    d = os.environ.get("XDG_RUNTIME_DIR") or os.path.expanduser("~/.cache")
+    os.makedirs(d, exist_ok=True)
+    f = open(os.path.join(d, "twindesk-helper.lock"), "w")
+    try:
+        fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        return False
+    take_lock.file = f  # keep it open
+    return True
+
+
+def main(argv):
+    if "--version" in argv:
+        print(VERSION)
+        return 0
+    try:
+        import gi  # noqa: F401
+    except ImportError:
+        log("needs PyGObject (python3-gi); run the installer again for the package name")
+        return 1
+    if "--once" in argv:
+        h = Helper()
+        found = h.switch.find()
+        if not found:
+            print("no switch connected over Bluetooth")
+            return 1
+        h.target = found
+        lines = h.lines()
+        print("Twindesk helper %s, connected to %s" % (VERSION, found[1]))
+        print(", ".join(lines))
+        return 0 if h.send(lines) else 1
+    if not take_lock():
+        log("already running")
+        return 0
+    log("Twindesk helper %s" % VERSION)
+    Helper().run()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

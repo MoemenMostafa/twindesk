@@ -28,15 +28,21 @@ func helperVersion(_ bundleVersion: String?) -> String {
 }
 
 /// The setup lines, in order: `helper <version>` (with a version: tells the switch the helper runs here,
-/// so Right Ctrl + S doesn't type the install command again), `os mac`, `screen WxH`, `pointer rel|abs`,
-/// then `other left|right` when the user picked a side. macOS puts an absolute pointer on the main
-/// display only: with more than one screen the pointer must be relative.
-func setupLines(screens: [ScreenFrame], side: String?, version: String? = nil) -> [String] {
+/// so Right Ctrl + S doesn't type the install command again), `os mac`, `speed <v>` (the tracking
+/// speed, so the switch's estimate of the cursor keeps up with it), `screen WxH`, `pointer rel|abs`,
+/// `other left|right` when the user picked a side, then `layout us|de` (for what the switch types).
+/// macOS puts an absolute pointer on the main display only: with more than one screen the pointer
+/// must be relative. The same cases are checked for every helper in ../cases.txt.
+func setupLines(screens: [ScreenFrame], side: String?, version: String? = nil,
+                speed: Double? = nil, layout: String? = nil) -> [String] {
     var lines: [String] = []
     if let version = version, !version.isEmpty {
         lines.append("helper \(version)")
     }
     lines.append("os mac")
+    if let speed = speed {
+        lines.append("speed " + String(format: "%g", speed))
+    }
     if !screens.isEmpty {
         let size = desktopSize(screens)
         lines.append("screen \(size.w)x\(size.h)")
@@ -45,5 +51,63 @@ func setupLines(screens: [ScreenFrame], side: String?, version: String? = nil) -
     if let side = side, side == "left" || side == "right" {
         lines.append("other \(side)")
     }
+    if let layout = layout, layout == "us" || layout == "de" {
+        lines.append("layout \(layout)")
+    }
     return lines
+}
+
+/// The keyboard input source in use, as a layout the switch can type with: US (and ABC, Apple's
+/// default US-like one) or German; anything else none (the switch then types as US).
+func layoutFromInputSource(_ id: String?) -> String? {
+    switch id {
+    case "com.apple.keylayout.US", "com.apple.keylayout.ABC": return "us"
+    case "com.apple.keylayout.German": return "de"
+    default: return nil
+    }
+}
+
+/// The mouse tracking speed (`com.apple.mouse.scaling`, 0..3) as the defaults system hands it over
+/// (a number, sometimes a string); none when unset or negative (acceleration turned off).
+func speedSetting(_ value: Any?) -> Double? {
+    var v: Double?
+    if let n = value as? NSNumber {
+        v = n.doubleValue
+    } else if let s = value as? String {
+        v = Double(s)
+    }
+    guard let speed = v, speed >= 0 else { return nil }
+    return speed
+}
+
+// MARK: updates (the same cases as the Linux helper: ../update-cases.txt)
+
+/// The version a release page names ("…/releases/tag/helper-v0.2.1" → "0.2.1"), or nil. The app asks
+/// for releases/latest; GitHub redirects to the latest release's page.
+func releaseVersion(fromURL url: String?) -> String? {
+    guard let url = url, let r = url.range(of: "/releases/tag/helper-v", options: .backwards) else { return nil }
+    let v = String(url[r.upperBound...])
+    return versionParts(v) == nil ? nil : v
+}
+
+/// "0.10.2" → [0, 10, 2]; nil for anything but numbers and dots ("dev", "0.3.0-beta").
+func versionParts(_ v: String?) -> [Int]? {
+    guard let v = v, !v.isEmpty else { return nil }
+    var parts: [Int] = []
+    for p in v.split(separator: ".", omittingEmptySubsequences: false) {
+        guard !p.isEmpty, p.allSatisfy({ $0.isASCII && $0.isNumber }), let n = Int(p) else { return nil }
+        parts.append(n)
+    }
+    return parts
+}
+
+/// True when `latest` is newer than the running version (0.2 counts as 0.2.0). A "dev" build never updates.
+func shouldUpdate(latest: String?, current: String) -> Bool {
+    guard let a = versionParts(latest), let b = versionParts(current) else { return false }
+    for i in 0..<max(a.count, b.count) {
+        let x = i < a.count ? a[i] : 0
+        let y = i < b.count ? b[i] : 0
+        if x != y { return x > y }
+    }
+    return false
 }

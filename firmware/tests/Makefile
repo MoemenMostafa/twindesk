@@ -22,8 +22,8 @@ test_led: test_led.c ../esp32-revd/main/status_led.c ../esp32-revd/main/status_l
 test_bridge: test_bridge.c ../c3-revd/main/bridge_esc.c ../c3-revd/main/bridge_esc.h
 	$(CC) $(CFLAGS) -I../c3-revd/main -o $@ test_bridge.c ../c3-revd/main/bridge_esc.c
 
-test_keymap: test_keymap.c ../esp32-revd/main/keymap_us.c ../esp32-revd/main/keymap_us.h
-	$(CC) $(CFLAGS) -I../esp32-revd/main -o $@ test_keymap.c ../esp32-revd/main/keymap_us.c
+test_keymap: test_keymap.c ../esp32-revd/main/keymap.c ../esp32-revd/main/keymap.h
+	$(CC) $(CFLAGS) -I../esp32-revd/main -o $@ test_keymap.c ../esp32-revd/main/keymap.c
 
 test_km: $(SRC) ../common/*.h ../rp2040-a/src/km_core.h
 	$(CC) $(CFLAGS) $(INC) -o $@ $(SRC) -lm

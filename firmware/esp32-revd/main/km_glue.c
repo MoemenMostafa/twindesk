@@ -3,7 +3,7 @@
 // reports go out over BLE to PC 1 (hogp slot 0) or PC 2 (slot 1).
 
 #include "km_glue.h"
-#include "keymap_us.h"
+#include "keymap.h"
 #include "sdkconfig.h"
 
 #include <math.h>
@@ -49,7 +49,19 @@ typedef struct {
                            // is Cmd on a Mac (on by default with a macOS profile)
     uint8_t rel_ptr[2];    // 1: relative pointer (see out_abs)
     uint8_t os_set[2];     // 1: the OS came from setup or the console, so a detected one ("os mac auto") is ignored
+    uint8_t layout[2];     // the PC's keyboard layout, for what Right Ctrl + S types: KEYMAP_US / KEYMAP_DE
 } glue_cfg_t;
+
+typedef struct {  // version 4, before layout
+    uint8_t version;
+    curve_cfg_t curve[2];
+    uint8_t wheel_rel[2];
+    uint16_t w[2], h[2];
+    int8_t pc2_side;
+    uint8_t swap_cmd[2];
+    uint8_t rel_ptr[2];
+    uint8_t os_set[2];
+} glue_cfg_v4_t;
 
 typedef struct {  // version 3, before os_set
     uint8_t version;
@@ -78,7 +90,7 @@ typedef struct {  // version 1, before swap_cmd: read and carried over
     int8_t pc2_side;
 } glue_cfg_v1_t;
 
-#define CFG_VERSION 4
+#define CFG_VERSION 5
 static bool is_mac(uint8_t kind) { return kind == CURVE_MAC_TABLE || kind == CURVE_MAC_PARAM; }
 static glue_cfg_t s_cfg;
 static curve_state_t s_st[2];
@@ -121,8 +133,13 @@ static void cfg_load(void) {
     size_t n2 = sizeof(c2);
     glue_cfg_v3_t c3;
     size_t n3 = sizeof(c3);
+    glue_cfg_v4_t c4;
+    size_t n4 = sizeof(c4);
     if (nvs_get_blob(h, "cfg", &c, &n) == ESP_OK && n == sizeof(c) && c.version == CFG_VERSION) {
         s_cfg = c;
+    } else if (nvs_get_blob(h, "cfg", &c4, &n4) == ESP_OK && n4 == sizeof(c4) && c4.version == 4) {
+        memcpy(&s_cfg, &c4, sizeof(c4));  // same layout up to layout[], which stays US
+        s_cfg.version = CFG_VERSION;
     } else if (nvs_get_blob(h, "cfg", &c3, &n3) == ESP_OK && n3 == sizeof(c3) && c3.version == 3) {
         memcpy(&s_cfg, &c3, sizeof(c3));  // same layout up to os_set
         s_cfg.version = CFG_VERSION;
@@ -220,6 +237,9 @@ static void speed_step(curve_cfg_t *c, int dir) {
     }
 }
 
+static bool helper_running(int pc);  // below, with the hellos
+static char s_helper_ver[2][16];     // the version in that PC's last hello, for 'm'
+
 static void print_pc(int i) {
     const curve_cfg_t *c = &s_cfg.curve[i];
     printf("PC %d%s: %-18s speed %.4g%s, screen %ux%u, wheel in the %s report%s\n", i + 1,
@@ -227,7 +247,10 @@ static void print_pc(int i) {
            c->kind == CURVE_SIMPLE ? "" : (c->kind == CURVE_LIBINPUT ? " (-1..1)" : c->kind == CURVE_WINDOWS ? " (x)" : " (0..3)"),
            s_cfg.w[i], s_cfg.h[i], s_cfg.wheel_rel[i] ? "relative" : "absolute",
            s_cfg.swap_cmd[i] ? ", Alt/Win keys swapped (Option/Cmd)" : "");
-    printf("      OS %s\n", s_cfg.os_set[i] ? "chosen in setup" : "detected (or the default)");
+    printf("      OS %s, keyboard layout %s\n", s_cfg.os_set[i] ? "chosen in setup" : "detected (or the default)",
+           s_cfg.layout[i] == KEYMAP_DE ? "German" : "US");
+    if (helper_running(i)) printf("      Twindesk helper %s running\n", s_helper_ver[i]);
+    else printf("      no Twindesk helper running\n");
     if (s_cfg.rel_ptr[i]) printf("      relative pointer: the PC accelerates it, the switch estimates where it is\n");
     printf("      px per count at 0.25 / 1 / 3 / 8 counts/ms (8 ms reports): %.2f %.2f %.2f %.2f\n",
            curve_gain(c, 0.25, 8), curve_gain(c, 1, 8), curve_gain(c, 3, 8), curve_gain(c, 8, 8));
@@ -286,10 +309,17 @@ bool km_glue_cmd(const char *line) {
         s_cfg.swap_cmd[pc] = is_mac(k);  // a Mac wants Cmd next to the space bar
         break;
     }
-    case 'S': {  // exact speed: S<pc> <value>
+    case 'S': {  // exact speed: S<pc> <value>; the same again (a helper on every connect) does nothing
         float v;
-        if (sscanf(a, "%f", &v) == 1) cv->speed = v;
+        if (sscanf(a, "%f", &v) == 1 && v != cv->speed) cv->speed = v;
         else save = false;
+        break;
+    }
+    case 'Y': {  // Y<pc> us|de: the PC's keyboard layout, for what Right Ctrl + S types
+        uint8_t v = !strncmp(a, "de", 2) ? KEYMAP_DE : !strncmp(a, "us", 2) ? KEYMAP_US : 0xFF;
+        if (v == 0xFF) { printf("layouts: us de\n"); save = false; break; }
+        if (v == s_cfg.layout[pc]) { save = false; break; }  // the same again
+        s_cfg.layout[pc] = v;
         break;
     }
     case 'W': s_cfg.wheel_rel[pc] ^= 1; break;
@@ -356,9 +386,10 @@ void km_glue_pc_down(int pc) {
     ESP_LOGI(TAG, "PC %d gone: the helper will say hello again when it reconnects", pc + 1);
 }
 
-// From the setup page or the Mac helper on PC `pc` (0 or 1): "os linux|mac|win", "screen <w>x<h>"
+// From the setup page or a helper on PC `pc` (0 or 1): "os linux|mac|win", "screen <w>x<h>"
 // (its whole desktop), "other left|right" (where the other PC's screen is), "speed <v>" (its OS speed
-// setting), "pointer rel|abs", "helper <version>" (the Mac helper is running there).
+// setting), "pointer rel|abs", "layout us|de" (its keyboard), "helper <version>" (a helper is
+// running there). Helpers send them on every connect: a value that didn't change does nothing.
 void km_glue_setup(int pc, const char *line) {
     if (pc < 0 || pc > 1) return;
     char cmd[48];
@@ -367,12 +398,14 @@ void km_glue_setup(int pc, const char *line) {
     ESP_LOGI(TAG, "setup from PC %d: %s", pc + 1, line);
     if (!strncmp(line, "helper ", 7)) {
         s_helper_at[pc] = now_s() + 1;
+        snprintf(s_helper_ver[pc], sizeof(s_helper_ver[pc]), "%s", a);
         return;
     }
     if (!strncmp(line, "os ", 3)) snprintf(cmd, sizeof(cmd), "o%d %s", pc + 1, a);
     else if (!strncmp(line, "screen ", 7)) snprintf(cmd, sizeof(cmd), "L%d %s", pc + 1, a);
     else if (!strncmp(line, "speed ", 6)) snprintf(cmd, sizeof(cmd), "S%d %s", pc + 1, a);
     else if (!strncmp(line, "pointer ", 8)) snprintf(cmd, sizeof(cmd), "R%d %s", pc + 1, a);
+    else if (!strncmp(line, "layout ", 7)) snprintf(cmd, sizeof(cmd), "Y%d %s", pc + 1, a);
     else if (!strncmp(line, "other ", 6)) {
         bool right = !strncmp(a, "right", 5);  // PC 1 says PC 2 is right -> L>; PC 2 says PC 1 is right -> L<
         snprintf(cmd, sizeof(cmd), "L%c", (pc == 0) == right ? '>' : '<');
@@ -447,13 +480,15 @@ static void out_switch(uint8_t pc) {
 
 // ---------------------------------------------------------------- Right Ctrl + S: set up this PC
 // The switch is the PC's keyboard, so it types what sets the PC up itself, by the PC's OS profile.
-// Linux, Windows: it opens the browser on the setup page. The address carries the PC number, OS and
-// side, so the page asks nothing and offers only this PC's "Twindesk" device.
-// Mac: the page can't reach the switch there, the helper app does. It opens Terminal and types the
-// helper's install command, without Enter: the owner reads it and presses Enter. Nothing when the
-// helper already runs on that PC's link. Typed as a US layout (keymap_us).
+// Mac, Linux: it opens a terminal and types the helper's install command, without Enter: the owner
+// reads it and presses Enter. Nothing when a helper already runs on that PC's link.
+// Windows: it opens the browser on the setup page. The address carries the PC number, OS and side,
+// so the page asks nothing and offers only this PC's "Twindesk" device.
+// Not on a Mac, "Twindesk setup" also shows up for 3 minutes, so the setup page works when opened by
+// hand (a wrong OS, a desktop without Ctrl+Alt+T). Typed in the PC's keyboard layout (keymap.c).
 #define SETUP_URL "https://moemenmostafa.github.io/edge-km-setup/"
-#define MAC_INSTALL "curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh"
+#define HELPER_INSTALL "curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh"
+#define M_CTRL 0x01
 #define M_ALT 0x04
 #define M_GUI 0x08
 
@@ -480,7 +515,7 @@ static volatile bool s_setup_busy;  // one setup page at a time: repeated presse
 static void type_str(uint8_t pc, const char *t) {
     for (; *t; t++) {
         uint8_t m, k;
-        if (keymap_us(*t, &m, &k)) tap(pc, m, k);
+        if (keymap(s_cfg.layout[pc], is_mac(s_cfg.curve[pc].kind), *t, &m, &k)) tap(pc, m, k);
     }
 }
 
@@ -494,7 +529,7 @@ static void setup_task(void *arg) {
     int n = snprintf(url, sizeof(url), SETUP_URL "?pc=%d&os=%s", pc + 1, os);
     if (s_cfg.pc2_side && n > 0 && n < (int)sizeof(url))  // not learned yet: the page leaves it alone
         snprintf(url + n, sizeof(url) - n, "&other=%s", other_right ? "right" : "left");
-    if (!is_mac(kind)) ESP_LOGI(TAG, "PC %d (%s): opening %s", pc + 1, os, url);
+    if (kind == CURVE_WINDOWS) ESP_LOGI(TAG, "PC %d (%s): opening %s", pc + 1, os, url);
     const uint8_t ENTER = 0x28;
     if (is_mac(kind)) {
         if (helper_running(pc)) {
@@ -509,7 +544,7 @@ static void setup_task(void *arg) {
             vTaskDelay(pdMS_TO_TICKS(2500));
             tap(pc, M_GUI, 0x11);  // Cmd+N: a fresh window, not a program running in an old one
             vTaskDelay(pdMS_TO_TICKS(1000));
-            type_str(pc, MAC_INSTALL);  // no Enter: the owner reads it first
+            type_str(pc, HELPER_INSTALL);  // no Enter: the owner reads it first
         }
         s_setup_busy = false;
         vTaskDelete(NULL);
@@ -519,11 +554,18 @@ static void setup_task(void *arg) {
         vTaskDelay(pdMS_TO_TICKS(800));
         type_str(pc, "msedge ");
         type_str(pc, url);
-    } else {
-        tap(pc, M_ALT, 0x3B);  // Alt+F2: run a command (GNOME, KDE)
-        vTaskDelay(pdMS_TO_TICKS(900));
-        type_str(pc, "google-chrome ");
-        type_str(pc, url);
+    } else {  // Linux (and an OS not known: the commonest)
+        if (helper_running(pc)) {
+            ESP_LOGI(TAG, "PC %d: the Twindesk helper is running, nothing to install", pc + 1);
+        } else {
+            ESP_LOGI(TAG, "PC %d (%s): typing the helper's install command in a terminal", pc + 1, os);
+            tap(pc, M_CTRL | M_ALT, 0x17);  // Ctrl+Alt+T: a terminal (GNOME, KDE, Cinnamon, Xfce, MATE)
+            vTaskDelay(pdMS_TO_TICKS(1500));  // a terminal's first start is slow
+            type_str(pc, HELPER_INSTALL);  // no Enter: without a terminal, nothing runs
+        }
+        s_setup_busy = false;
+        vTaskDelete(NULL);
+        return;
     }
     vTaskDelay(pdMS_TO_TICKS(200));
     tap(pc, 0, ENTER);
@@ -557,6 +599,16 @@ static void out_action(km_action_t a) {
     case KM_ACT_PAIR: bt_hid_request_pair(); break;
     case KM_ACT_FORGET: bt_hid_request_forget(); break;
     case KM_ACT_SETUP: km_glue_open_setup(); break;
+    case KM_ACT_SETUP_DE: {  // a German keyboard on this PC: saved, then typed with it
+        uint8_t pc = km_core_active();
+        if (s_cfg.layout[pc] != KEYMAP_DE) {
+            s_cfg.layout[pc] = KEYMAP_DE;
+            cfg_save();
+        }
+        ESP_LOGI(TAG, "PC %d: keyboard layout German", pc + 1);
+        km_glue_open_setup();
+        break;
+    }
     default: break;
     }
 }

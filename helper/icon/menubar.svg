@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="22" height="18" viewBox="0 0 22 18">
+  <title>Twindesk menu bar icon: two screens, the pointer crossing between them (template: black on clear)</title>
+  <defs>
+    <mask id="knockout">
+      <rect width="22" height="18" fill="#fff"/>
+      <path d="M9 4.6l6.4 4.8-2.8.65 1.7 3.2-1.45.8-1.7-3.2L9 12.6z" fill="none" stroke="#000" stroke-width="2.2" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <g mask="url(#knockout)" fill="none" stroke="#000" stroke-width="1.6" stroke-linejoin="round">
+    <rect x="0.8" y="3" width="8.4" height="12" rx="1.5"/>
+    <rect x="12.8" y="3" width="8.4" height="12" rx="1.5"/>
+  </g>
+  <path d="M9 4.6l6.4 4.8-2.8.65 1.7 3.2-1.45.8-1.7-3.2L9 12.6z" fill="#000" stroke="#000" stroke-width=".5" stroke-linejoin="round"/>
+</svg>

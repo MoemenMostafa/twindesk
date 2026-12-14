@@ -47,6 +47,56 @@ check(!isSwitchName("Twindesk setup") && !isSwitchName(nil) && !isSwitchName("Ma
 check(pcLabel(fromName: "Twindesk PC 2") == "PC 2" && pcLabel(fromName: "Twindesk PC 1") == "PC 1", "PC from the name")
 check(pcLabel(fromName: nil) == "?" && pcLabel(fromName: "Twindesk") == "?", "no PC in the name")
 
+// Speed and keyboard layout (0.2.0)
+check(layoutFromInputSource("com.apple.keylayout.US") == "us", "US input source")
+check(layoutFromInputSource("com.apple.keylayout.ABC") == "us", "ABC input source")
+check(layoutFromInputSource("com.apple.keylayout.German") == "de", "German input source")
+check(layoutFromInputSource("com.apple.keylayout.French") == nil && layoutFromInputSource(nil) == nil, "other layouts: none")
+check(speedSetting(NSNumber(value: 2.5)) == 2.5, "speed as a number")
+check(speedSetting("0.6875") == 0.6875, "speed as a string")
+check(speedSetting(NSNumber(value: -1)) == nil, "acceleration off: no speed")
+check(speedSetting(nil) == nil, "speed not set: none")
+
+// The cases shared with the Linux and Windows helpers (../cases.txt, path given by test.sh)
+let casesPath = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "../cases.txt"
+var macCases = 0
+if let text = try? String(contentsOfFile: casesPath, encoding: .utf8) {
+    for raw in text.split(separator: "\n") {
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        if line.isEmpty || line.hasPrefix("#") { continue }
+        let p = line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard p.count == 8 else { check(false, "bad case line: \(line)"); continue }
+        guard p[1] == "mac" else { continue }
+        let screens = p[2].split(separator: ";").map { r -> ScreenFrame in
+            let v = r.split(separator: ",").map { Double($0.trimmingCharacters(in: .whitespaces)) ?? .nan }
+            return ScreenFrame(x: v[0], y: v[1], w: v[2], h: v[3])
+        }
+        let got = setupLines(screens: screens, side: p[3].isEmpty ? nil : p[3], version: p[4].isEmpty ? nil : p[4],
+                             speed: p[5].isEmpty ? nil : Double(p[5]), layout: p[6].isEmpty ? nil : p[6])
+        check(got == p[7].split(separator: ";").map(String.init), "case \(p[0]): got \(got)")
+        macCases += 1
+    }
+}
+check(macCases >= 4, "shared cases read from \(casesPath)")
+
+// Updates: the cases shared with the Linux helper (../update-cases.txt, path given by test.sh)
+check(releaseVersion(fromURL: nil) == nil, "no URL: no version")
+let updatePath = CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "../update-cases.txt"
+var updateCases = 0
+if let text = try? String(contentsOfFile: updatePath, encoding: .utf8) {
+    for raw in text.split(separator: "\n") {
+        let line = raw.trimmingCharacters(in: .whitespaces)
+        if line.isEmpty || line.hasPrefix("#") { continue }
+        let p = line.components(separatedBy: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard p.count == 4 else { check(false, "bad update case: \(line)"); continue }
+        let got = releaseVersion(fromURL: p[0])
+        check(got == (p[2] == "-" ? nil : p[2]), "update case \(p[0]): read \(got ?? "none")")
+        check(shouldUpdate(latest: got, current: p[1]) == (p[3] == "yes"), "update case \(p[0]) from \(p[1])")
+        updateCases += 1
+    }
+}
+check(updateCases >= 8, "update cases read from \(updatePath)")
+
 print("\(total) checks, \(failed) failed")
 if failed > 0 {
     exit(1)

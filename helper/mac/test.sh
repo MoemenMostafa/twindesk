@@ -10,4 +10,4 @@ trap 'rm -rf "$tmp"' EXIT
 cp Tests/SetupLinesTests.swift "$tmp/main.swift"
 swiftc -O -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
   Sources/SetupLines.swift Sources/SwitchLink.swift "$tmp/main.swift" -o "$tmp/twindesk-tests"
-"$tmp/twindesk-tests"
+"$tmp/twindesk-tests" "$(cd .. && pwd)/cases.txt" "$(cd .. && pwd)/update-cases.txt"

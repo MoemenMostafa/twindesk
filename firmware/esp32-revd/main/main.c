@@ -228,7 +228,8 @@ static void help(void) {
            "  K<n>    swap Alt and Win/Cmd on PC n (on by default with a macOS profile)\n"
            "  R<n>    relative pointer on PC n (default; abs = the switch places the cursor), R<n> rel / abs\n"
            "  N!      back to a new switch's PC settings (OS, side, screens, pointer); pairings stay\n"
-           "  u       open the setup page on the active PC (= Right Ctrl + S)\n"
+           "  Y<pc> us|de  that PC's keyboard layout, for what Right Ctrl + S types\n"
+           "  u       set up the active PC: its helper's install command, or the setup page (= Right Ctrl + S)\n"
            "  D<ms>   pointer smoothing on the C3 (20 = default, 0 = off; until it restarts)\n",
            s_active + 1, devices_count());
 }
@@ -261,7 +262,7 @@ static void console_task(void *arg) {
             km_glue_cmd(l);
             break;
         }
-        case 'o': case 'S': case 'L': case 'W': case 'K': case 'D': case 'R': case 'N': {  // the rest of the line is the argument
+        case 'o': case 'S': case 'L': case 'W': case 'K': case 'D': case 'R': case 'N': case 'Y': {  // the rest of the line is the argument
             char l[40] = {(char)c};
             int n = 1;
             uint8_t ch;

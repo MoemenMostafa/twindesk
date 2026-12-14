@@ -115,7 +115,17 @@ if (guessOs === 'mac') {
     <p style="margin:.4rem 0 .6rem">Run this in Terminal: <code>${INSTALL}</code> <span id="cpmac"></span></p>
     <p style="margin:0">It sends this Mac's screens to the switch automatically, now and whenever they change.</p>`;
   $('cpmac').appendChild(copyButton(INSTALL));
-} else if (!navigator.bluetooth) {
+} else if (guessOs === 'linux') {
+  // Linux: the helper keeps the switch right from now on (screens, mouse speed, keyboard layout);
+  // the page below still sets it up once, for a PC without the helper
+  const m = $('mac');
+  m.classList.remove('hide');
+  m.innerHTML = `<b>Install the Twindesk helper</b>
+    <p style="margin:.4rem 0 .6rem">Run this in a terminal: <code>${INSTALL}</code> <span id="cplinux"></span></p>
+    <p style="margin:0">It tells the switch this PC's screens, mouse speed and keyboard layout, now and whenever they change. No sudo. Or set it up once on this page instead.</p>`;
+  $('cplinux').appendChild(copyButton(INSTALL));
+}
+if (guessOs !== 'mac' && !navigator.bluetooth) {
   const u = $('unsupported');
   u.classList.remove('hide');
   $('ready').classList.add('hide');

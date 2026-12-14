@@ -1,5 +1,6 @@
 // Twindesk menu-bar app: sends this Mac's screens to the switch at start and whenever they change.
 import AppKit
+import Carbon
 import Foundation
 import ServiceManagement
 
@@ -27,6 +28,14 @@ final class MenuController: NSObject {
     private let rightItem = NSMenuItem(title: "Other PC is on the right", action: nil, keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Start at login", action: nil, keyEquivalent: "")
     private let quitItem = NSMenuItem(title: "Quit Twindesk", action: nil, keyEquivalent: "q")
+    /// "Update to x.y.z", shown once a newer release is out. One click runs the installer, which quits
+    /// this copy, puts the new one in place and opens it. Never automatic: an ad-hoc signed app that
+    /// changed can make macOS ask for Bluetooth permission again, so the user should be there.
+    private let updateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private var updateVersion: String?
+    private var updateTimer: Timer?
+    private static let releases = "https://github.com/MoemenMostafa/edge-km-setup/releases"
+    private static let installScript = "https://moemenmostafa.github.io/edge-km-setup/install.sh"
     /// The lines last handed to the switch on this connection (nil: none yet).
     private var lastSent: [String]?
     private var debounce: DispatchWorkItem?
@@ -35,8 +44,12 @@ final class MenuController: NSObject {
 
     func start() {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        if let image = NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Twindesk") {
+        // Twindesk's own icon (two screens, the pointer crossing): black on clear, so macOS tints it for
+        // light and dark menu bars. Resources/menubar.png and @2x, rendered from helper/icon/menubar.svg.
+        if let image = Bundle.main.image(forResource: "menubar")
+            ?? NSImage(systemSymbolName: "keyboard", accessibilityDescription: "Twindesk") {
             image.isTemplate = true
+            image.accessibilityDescription = "Twindesk"
             item.button?.image = image
         } else {
             item.button?.title = "Twindesk"
@@ -57,8 +70,19 @@ final class MenuController: NSObject {
         link.start()
         // Say hello every 30 s while connected: a switch whose ESP32 restarted (the Bluetooth link to
         // this Mac stays up) learns again that the helper runs here, and forgets it 75 s after a quit.
+        // Each time, read the tracking speed and keyboard layout again: changed, the full set goes.
         helloTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
-            self?.sayHello()
+            guard let self = self, case .connected = self.link.state else { return }
+            if !self.sendScreens(force: false) {
+                self.sayHello()
+            }
+        }
+        // Look for an update 10 min after start (not in the login rush), then once a day
+        updateTimer = Timer.scheduledTimer(withTimeInterval: 600, repeats: false) { [weak self] _ in
+            self?.checkForUpdate()
+            self?.updateTimer = Timer.scheduledTimer(withTimeInterval: 24 * 3600, repeats: true) { [weak self] _ in
+                self?.checkForUpdate()
+            }
         }
     }
 
@@ -67,6 +91,11 @@ final class MenuController: NSObject {
     private func buildMenu() -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
+        let versionLine = NSMenuItem(title: "Twindesk \(version)", action: nil, keyEquivalent: "")
+        versionLine.isEnabled = false
+        menu.addItem(versionLine)
+        updateItem.isHidden = true
+        add(updateItem, #selector(installUpdate), to: menu)
         statusLine.isEnabled = false
         menu.addItem(statusLine)
         add(settingsItem, #selector(openBluetoothSettings), to: menu)
@@ -149,6 +178,62 @@ final class MenuController: NSObject {
         NSApplication.shared.terminate(nil)
     }
 
+    // MARK: updates
+
+    /// Asks GitHub for releases/latest (it redirects to that release's page, whose tag is the version).
+    private func checkForUpdate() {
+        guard let url = URL(string: MenuController.releases + "/latest") else { return }
+        var request = URLRequest(url: url, timeoutInterval: 20)
+        request.httpMethod = "HEAD"
+        URLSession.shared.dataTask(with: request) { [weak self] _, response, error in
+            let latest = releaseVersion(fromURL: response?.url?.absoluteString)
+            DispatchQueue.main.async {
+                guard let self = self else { return }
+                if let error = error {
+                    twindeskLog("update check: \(error.localizedDescription)")
+                } else if let latest = latest, shouldUpdate(latest: latest, current: self.version) {
+                    twindeskLog("update: \(latest) is out")
+                    self.updateVersion = latest
+                    self.updateItem.title = "Update to \(latest)"
+                    self.updateItem.isEnabled = true
+                    self.updateItem.isHidden = false
+                }
+            }
+        }.resume()
+    }
+
+    /// Runs the installer, which quits this copy once the download is in. If it fails before that, this
+    /// copy is still running: the item comes back. Its output goes to ~/Library/Logs/Twindesk-update.log.
+    @objc private func installUpdate() {
+        guard let latest = updateVersion else { return }
+        updateItem.title = "Updating to \(latest)…"
+        updateItem.isEnabled = false
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/bin/sh")
+        // Download, then run: with `curl | sh` a failed download would run nothing and still succeed
+        process.arguments = ["-c", """
+            mkdir -p "$HOME/Library/Logs"; exec >"$HOME/Library/Logs/Twindesk-update.log" 2>&1
+            f="$(mktemp)" && curl -fsSL "$0" -o "$f" && sh "$f"; r=$?; rm -f "$f"; exit $r
+            """, MenuController.installScript]
+        process.terminationHandler = { [weak self] p in
+            let failed = p.terminationStatus != 0
+            DispatchQueue.main.async {
+                if failed {
+                    twindeskLog("update to \(latest) failed (\(p.terminationStatus)); see ~/Library/Logs/Twindesk-update.log")
+                }
+                self?.updateItem.title = failed ? "Update to \(latest) (last try failed)" : "Update to \(latest)"
+                self?.updateItem.isEnabled = true
+            }
+        }
+        do {
+            try process.run()
+        } catch {
+            twindeskLog("update: \(error.localizedDescription)")
+            updateItem.title = "Update to \(latest)"
+            updateItem.isEnabled = true
+        }
+    }
+
     // MARK: sending
 
     private func linkChanged(_ state: LinkState) {
@@ -183,11 +268,22 @@ final class MenuController: NSObject {
         }
     }
 
-    private func sendScreens(force: Bool) {
-        let lines = setupLines(screens: currentScreens(), side: defaults.string(forKey: "otherSide"), version: version)
+    /// The keyboard layout in use (Carbon's input source id), as us/de or none.
+    private func currentLayout() -> String? {
+        let source = TISCopyCurrentKeyboardLayoutInputSource().takeRetainedValue()
+        guard let ptr = TISGetInputSourceProperty(source, kTISPropertyInputSourceID) else { return nil }
+        return layoutFromInputSource(Unmanaged<CFString>.fromOpaque(ptr).takeUnretainedValue() as String)
+    }
+
+    /// Sends the lines unless they are what this connection already got. True when it sent them.
+    @discardableResult
+    private func sendScreens(force: Bool) -> Bool {
+        let lines = setupLines(screens: currentScreens(), side: defaults.string(forKey: "otherSide"), version: version,
+                               speed: speedSetting(UserDefaults.standard.object(forKey: "com.apple.mouse.scaling")),
+                               layout: currentLayout())
         if !force, let last = lastSent, last == lines {
             updateMenu()
-            return
+            return false
         }
         if case .connected = link.state {
             lastSent = lines
@@ -195,6 +291,7 @@ final class MenuController: NSObject {
         twindeskLog("setup: \(lines.joined(separator: ", "))")
         link.send(lines)
         updateMenu()
+        return true
     }
 
     /// First run: start at login (the user can turn it off in the menu).
