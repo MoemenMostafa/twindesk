@@ -26,6 +26,7 @@ esp_err_t bt_gap_init(void);
 extern volatile bool bt_gap_ble_only;  // next pairing scan takes BLE devices only
 extern volatile bool bt_gap_classic_only;  // next pairing scan takes Classic devices only
 bool bt_gap_scan_best(uint32_t seconds, bt_scan_skip_fn skip, bt_scan_result_t *best);
+bool bt_gap_ble_sec_req_hook(uint8_t *bda);  // weak: true = it answered a BLE pairing request itself
 
 void bt_gap_remove_bond(const uint8_t bda[6], uint8_t transport);
 void bt_gap_remove_all_bonds(void);

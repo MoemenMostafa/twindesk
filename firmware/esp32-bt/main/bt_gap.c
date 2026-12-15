@@ -145,6 +145,9 @@ static bool ble_is_hid(esp_ble_gap_cb_param_t *p) {
 // Rev D (esp32-revd) also runs a BLE HID peripheral on this stack and needs the same GAP events.
 // The default does nothing; esp32-revd overrides it.
 __attribute__((weak)) void bt_gap_ble_hook(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {}
+// Rev D's one-chip build is also the PCs' keyboard: a PC's pairing request goes to its rules
+// (hogp_sec_req). Returns true when it answered; the default answers nothing.
+__attribute__((weak)) bool bt_gap_ble_sec_req_hook(uint8_t *bda) { (void)bda; return false; }
 
 static void ble_gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
     bt_gap_ble_hook(event, param);
@@ -173,8 +176,9 @@ static void ble_gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *par
             xSemaphoreGive(s_ble_done);
         }
         break;
-    case ESP_GAP_BLE_SEC_REQ_EVT: // peripheral asks for security: accept
-        esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
+    case ESP_GAP_BLE_SEC_REQ_EVT: // peripheral asks for security: accept (unless rev D's PC side answered it)
+        if (!bt_gap_ble_sec_req_hook(param->ble_security.ble_req.bd_addr))
+            esp_ble_gap_security_rsp(param->ble_security.ble_req.bd_addr, true);
         break;
     case ESP_GAP_BLE_NC_REQ_EVT:
         esp_ble_confirm_reply(param->ble_security.key_notif.bd_addr, true);

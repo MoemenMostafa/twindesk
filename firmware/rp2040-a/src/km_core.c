@@ -181,10 +181,19 @@ void km_core_init(const km_layout_t *layout, const km_out_t *out) {
     s.y = s.lay.h[0] / 2.0f;
 }
 
+void km_core_begin(uint8_t pc) {
+    s.ready[0] = s.ready[1] = false;
+    s.active = pc > 1 ? KM_PC1 : pc;
+    s.x = s.lay.w[s.active] / 2.0f;
+    s.y = s.lay.h[s.active] / 2.0f;
+    s.overshoot = 0;
+}
+
 void km_core_set_ready(uint8_t pc, bool ready) {
     if (pc > 1) return;
     s.ready[pc] = ready;
-    if (!ready && s.active == pc && s.ready[pc ^ 1]) km_core_switch(pc ^ 1);
+    if (!ready && s.active == pc && s.ready[pc ^ 1]) km_core_switch(pc ^ 1);  // the active PC went
+    else if (ready && s.active != pc && !s.ready[s.active]) km_core_switch(pc);  // it's gone, this one came
 }
 
 void km_core_switch(uint8_t pc) {

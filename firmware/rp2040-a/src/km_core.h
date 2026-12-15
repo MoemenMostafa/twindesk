@@ -49,7 +49,10 @@ typedef struct {
 extern const km_layout_t KM_LAYOUT_DEFAULT;
 
 void km_core_init(const km_layout_t *layout, const km_out_t *out);
-void km_core_set_ready(uint8_t pc, bool ready);       // a PC that isn't connected is never switched to
+void km_core_begin(uint8_t pc);                        // power-up: no PC connected yet, `pc` active (no callbacks)
+// A PC that isn't connected is never switched to. The active PC going switches to the other one if
+// it is there; a PC arriving while the active one is not there becomes the active one.
+void km_core_set_ready(uint8_t pc, bool ready);
 
 void km_core_kbd(uint8_t src, uint8_t mods, const uint8_t keys[6], uint32_t now_ms);
 void km_core_mouse(uint8_t src, uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel, int8_t pan);

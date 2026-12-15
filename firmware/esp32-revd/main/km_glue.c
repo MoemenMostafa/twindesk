@@ -11,7 +11,9 @@
 #include <string.h>
 
 #include "bt_hid.h"
+#include "esp_attr.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -23,6 +25,8 @@
 #include "kbd_debounce.h"
 #include "km_core.h"
 #include "ptr_curves.h"
+#include "setup_os.h"
+#include "status_led.h"
 #include "nvs.h"
 #include "km_proto.h"
 #include "link.h"
@@ -241,6 +245,9 @@ static void speed_step(curve_cfg_t *c, int dir) {
 
 static bool helper_running(int pc);  // below, with the hellos
 static char s_helper_ver[2][16];     // the version in that PC's last hello, for 'm'
+// The OS the C3 detected on each PC's link since it connected (a CURVE_* kind), or none
+static uint8_t s_os_detected[2] = {SETUP_OS_NOT_DETECTED, SETUP_OS_NOT_DETECTED};
+static const char *const SETUP_OS_NAME[] = {"not known", "Linux", "macOS", "Windows"};
 
 static void print_pc(int i) {
     const curve_cfg_t *c = &s_cfg.curve[i];
@@ -249,7 +256,9 @@ static void print_pc(int i) {
            c->kind == CURVE_SIMPLE ? "" : (c->kind == CURVE_LIBINPUT ? " (-1..1)" : c->kind == CURVE_WINDOWS ? " (x)" : " (0..3)"),
            s_cfg.w[i], s_cfg.h[i], s_cfg.wheel_rel[i] ? "relative" : "absolute",
            s_cfg.swap_cmd[i] ? ", Alt/Win keys swapped (Option/Cmd)" : "");
-    printf("      OS %s, keyboard layout %s\n", s_cfg.os_set[i] ? "chosen in setup" : "detected (or the default)",
+    setup_os_t os = setup_os(c->kind, s_cfg.os_set[i], s_os_detected[i]);
+    printf("      OS %s (%s), keyboard layout %s\n", SETUP_OS_NAME[os],
+           s_cfg.os_set[i] ? "chosen in setup" : os == SETUP_OS_UNKNOWN ? "not detected, not chosen" : "detected",
            s_cfg.layout[i] == KEYMAP_DE ? "German" : "US");
     if (helper_running(i)) printf("      Twindesk helper %s running\n", s_helper_ver[i]);
     else printf("      no Twindesk helper running\n");
@@ -299,6 +308,7 @@ bool km_glue_cmd(const char *line) {
         bool detected = strstr(a, " auto") != NULL;
         uint8_t k = *a ? kind_by_name(a) : (uint8_t)((cv->kind + 1) % CURVE_KINDS);
         if (k == 0xFF) { printf("profiles: linux mac macp win simple\n"); save = false; break; }
+        if (detected) s_os_detected[pc] = k;  // for Right Ctrl + S, even when a chosen OS wins below
         if (detected && s_cfg.os_set[pc]) { save = false; break; }
         if (*a && k == cv->kind) {  // same OS again (e.g. the setup page): keep its speed
             save = !detected && !s_cfg.os_set[pc];
@@ -383,7 +393,9 @@ static uint32_t now_s(void) { return (uint32_t)(esp_timer_get_time() / 1000000);
 static bool helper_running(int pc) { return s_helper_at[pc] && now_s() + 1 - s_helper_at[pc] < HELPER_ALIVE_S; }
 
 void km_glue_pc_down(int pc) {
-    if (pc < 0 || pc > 1 || !s_helper_at[pc]) return;
+    if (pc < 0 || pc > 1) return;
+    s_os_detected[pc] = SETUP_OS_NOT_DETECTED;  // detected again on its next connection
+    if (!s_helper_at[pc]) return;
     s_helper_at[pc] = 0;
     ESP_LOGI(TAG, "PC %d gone: the helper will say hello again when it reconnects", pc + 1);
 }
@@ -416,24 +428,9 @@ void km_glue_setup(int pc, const char *line) {
 }
 
 /* ------------------------------------------------------------ km_core -> PCs (hogp) */
-// Alt <-> GUI (Win/Cmd), left and right, in the modifier byte and in case the keyboard also lists them
-// as keys (0xE2/0xE3 left Alt/GUI, 0xE6/0xE7 right).
-static uint8_t swap_alt_gui(uint8_t m) {
-    return (uint8_t)((m & 0x33) | ((m & 0x44) << 1) | ((m & 0x88) >> 1));
-}
-
-static void out_kbd(uint8_t pc, uint8_t mods, const uint8_t keys[6]) {
-    if (pc < 2 && s_cfg.swap_cmd[pc]) {
-        uint8_t k[6];
-        for (int i = 0; i < 6; i++) {
-            uint8_t c = keys[i];
-            k[i] = c == 0xE2 ? 0xE3 : c == 0xE3 ? 0xE2 : c == 0xE6 ? 0xE7 : c == 0xE7 ? 0xE6 : c;
-        }
-        hogp_kbd(pc, swap_alt_gui(mods), k);
-        return;
-    }
-    hogp_kbd(pc, mods, keys);
-}
+// Alt and Win/Cmd are swapped per keyboard as its reports come in (link_send), not here: an Apple
+// keyboard on a Mac must stay as it is while a PC keyboard next to it is swapped.
+static void out_kbd(uint8_t pc, uint8_t mods, const uint8_t keys[6]) { hogp_kbd(pc, mods, keys); }
 static void out_rel_split(uint8_t pc, uint8_t b, int32_t dx, int32_t dy, int8_t w, int8_t p) {
     do {
         int8_t cx = dx > 127 ? 127 : dx < -127 ? -127 : (int8_t)dx;
@@ -469,7 +466,13 @@ static void out_rel(uint8_t pc, uint8_t b, int8_t dx, int8_t dy, int8_t w, int8_
 static void out_consumer(uint8_t pc, uint16_t usage) { hogp_consumer(pc, usage); }
 static void out_leds(uint8_t leds) { bt_hid_set_leds(leds); }
 
+// The active PC, kept across a restart that isn't a power-up (crash, watchdog, update): such a
+// restart comes back on the same PC; a power-up starts on PC 1.
+#define RTC_ACTIVE_MAGIC 0x7D35A100u
+static RTC_NOINIT_ATTR uint32_t s_rtc_active;
+
 static void out_switch(uint8_t pc) {
+    s_rtc_active = RTC_ACTIVE_MAGIC | pc;
     // the PC we left must not see stuck keys or buttons
     uint8_t other = pc == KM_PC1 ? KM_PC2 : KM_PC1, none[6] = {0};
     hogp_kbd(other, 0, none);
@@ -486,6 +489,7 @@ static void out_switch(uint8_t pc) {
 // reads it and presses Enter. Nothing when a helper already runs on that PC's link.
 // Windows: it opens the browser on the setup page. The address carries the PC number, OS and side,
 // so the page asks nothing and offers only this PC's "Twindesk" device.
+// An OS it can't name (not detected on the link, not chosen): it types nothing (setup_os.h).
 // Not on a Mac, "Twindesk setup" also shows up for 3 minutes, so the setup page works when opened by
 // hand (a wrong OS, a desktop without Ctrl+Alt+T). Typed in the PC's keyboard layout (keymap.c).
 #define SETUP_URL "https://moemenmostafa.github.io/edge-km-setup/"
@@ -514,19 +518,31 @@ static void tap(uint8_t pc, uint8_t mods, uint8_t code) {
 
 static volatile bool s_setup_busy;  // one setup page at a time: repeated presses would type over each other
 
-static void type_str(uint8_t pc, const char *t) {
+static void type_str(uint8_t pc, bool mac, const char *t) {
     for (; *t; t++) {
         uint8_t m, k;
-        if (keymap(s_cfg.layout[pc], is_mac(s_cfg.curve[pc].kind), *t, &m, &k)) tap(pc, m, k);
+        if (keymap(s_cfg.layout[pc], mac, *t, &m, &k)) tap(pc, m, k);
     }
 }
 
 static void setup_task(void *arg) {
     uint8_t pc = (uint8_t)(intptr_t)arg;
-    uint8_t kind = s_cfg.curve[pc].kind;
+    setup_os_t sos = setup_os(s_cfg.curve[pc].kind, s_cfg.os_set[pc], s_os_detected[pc]);
+    if (sos == SETUP_OS_UNKNOWN) {
+        // Typing a key combination and a command into an OS we can't name would land in whatever
+        // window has the focus. Tell the owner instead: the PC's light flickers, the console says how.
+        ESP_LOGW(TAG, "PC %d: its OS is not known (not detected, not chosen), so nothing is typed. On that PC, "
+                      "open " SETUP_URL " and pick its system, or type o%d linux / o%d mac / o%d win here, "
+                      "then press Right Ctrl + S again", pc + 1, pc + 1, pc + 1, pc + 1);
+        status_led_notice(3000);
+        s_setup_busy = false;
+        vTaskDelete(NULL);
+        return;
+    }
+    uint8_t kind = sos == SETUP_OS_MAC ? CURVE_MAC_TABLE : sos == SETUP_OS_WIN ? CURVE_WINDOWS : CURVE_LIBINPUT;
     vTaskDelay(pdMS_TO_TICKS(700));  // let go of Right Ctrl + S first
     char url[112];
-    const char *os = kind == CURVE_LIBINPUT ? "linux" : is_mac(kind) ? "mac" : kind == CURVE_WINDOWS ? "win" : "other";
+    const char *os = sos == SETUP_OS_LINUX ? "linux" : sos == SETUP_OS_MAC ? "mac" : "win";
     bool other_right = (pc == 0) == (s_cfg.pc2_side > 0);  // where the other PC's screen is, seen from this one
     int n = snprintf(url, sizeof(url), SETUP_URL "?pc=%d&os=%s", pc + 1, os);
     if (s_cfg.pc2_side && n > 0 && n < (int)sizeof(url))  // not learned yet: the page leaves it alone
@@ -540,13 +556,13 @@ static void setup_task(void *arg) {
             ESP_LOGI(TAG, "PC %d (mac): typing the helper's install command in Terminal", pc + 1);
             tap(pc, M_GUI, 0x2C);  // Cmd+Space: Spotlight
             vTaskDelay(pdMS_TO_TICKS(1000));  // a cold Spotlight is slow: the Enter below must not reach another app
-            type_str(pc, "Terminal");
+            type_str(pc, true, "Terminal");
             vTaskDelay(pdMS_TO_TICKS(800));  // let the results settle on Terminal
             tap(pc, 0, ENTER);
             vTaskDelay(pdMS_TO_TICKS(2500));
             tap(pc, M_GUI, 0x11);  // Cmd+N: a fresh window, not a program running in an old one
             vTaskDelay(pdMS_TO_TICKS(1000));
-            type_str(pc, HELPER_INSTALL);  // no Enter: the owner reads it first
+            type_str(pc, true, HELPER_INSTALL);  // no Enter: the owner reads it first
         }
         s_setup_busy = false;
         vTaskDelete(NULL);
@@ -554,16 +570,16 @@ static void setup_task(void *arg) {
     } else if (kind == CURVE_WINDOWS) {
         tap(pc, M_GUI, 0x15);  // Win+R: Run
         vTaskDelay(pdMS_TO_TICKS(800));
-        type_str(pc, "msedge ");
-        type_str(pc, url);
-    } else {  // Linux (and an OS not known: the commonest)
+        type_str(pc, false, "msedge ");
+        type_str(pc, false, url);
+    } else {  // Linux
         if (helper_running(pc)) {
             ESP_LOGI(TAG, "PC %d: the Twindesk helper is running, nothing to install", pc + 1);
         } else {
             ESP_LOGI(TAG, "PC %d (%s): typing the helper's install command in a terminal", pc + 1, os);
             tap(pc, M_CTRL | M_ALT, 0x17);  // Ctrl+Alt+T: a terminal (GNOME, KDE, Cinnamon, Xfce, MATE)
             vTaskDelay(pdMS_TO_TICKS(1500));  // a terminal's first start is slow
-            type_str(pc, HELPER_INSTALL);  // no Enter: without a terminal, nothing runs
+            type_str(pc, false, HELPER_INSTALL);  // no Enter: without a terminal, nothing runs
         }
         s_setup_busy = false;
         vTaskDelete(NULL);
@@ -598,7 +614,10 @@ static void out_side_learned(int8_t side) {
 
 static void out_action(km_action_t a) {
     switch (a) {
-    case KM_ACT_PAIR: bt_hid_request_pair(); break;
+    case KM_ACT_PAIR:  // a keyboard or mouse, and for 2 minutes a new PC on a slot that isn't connected
+        bt_hid_request_pair();
+        hogp_pair_window(KM_PC_PAIR_SECONDS);
+        break;
     case KM_ACT_FORGET: bt_hid_request_forget(); break;
     case KM_ACT_SETUP: km_glue_open_setup(); break;
     case KM_ACT_SETUP_DE: {  // a German keyboard on this PC: saved, then typed with it
@@ -629,6 +648,14 @@ static const km_out_t OUT = {
 /* ------------------------------------------------------------ BT host -> km_core (link.h API) */
 void link_init(link_frame_cb_t on_frame) { (void)on_frame; }
 
+// Each keyboard's vendor ID, by source (src & 7, like s_debounce), from bt_hid as it opens.
+static volatile uint16_t s_vendor[8];
+void bt_hid_vendor_hook(uint8_t src, uint16_t vendor) {
+    s_vendor[src & 7] = vendor;
+    if (keymap_apple_vendor(vendor))
+        ESP_LOGI(TAG, "an Apple keyboard: its Alt and Cmd are never swapped (Cmd is next to its space bar already)");
+}
+
 void link_send(uint8_t type, const void *payload, uint8_t len) {
     const uint8_t *p = payload;
     uint32_t now = now_ms();
@@ -646,7 +673,9 @@ void link_send(uint8_t type, const void *payload, uint8_t len) {
             if (db->dropped != before)
                 ESP_LOGI(TAG, "keyboard chatter: a key's repeat press within %d ms ignored (%lu so far)",
                          KBD_CHATTER_MS, (unsigned long)db->dropped);
-            km_core_kbd(p[0], p[1], keys, now);
+            uint8_t mods = p[1], pc = km_core_active();
+            if (s_cfg.swap_cmd[pc] && !keymap_apple_vendor(s_vendor[p[0] & 7])) keymap_swap_alt_gui(&mods, keys);
+            km_core_kbd(p[0], mods, keys, now);
         }
         break;
     case KM_T_MOUSE:
@@ -665,6 +694,7 @@ void link_send(uint8_t type, const void *payload, uint8_t len) {
         if (len >= 1) {
             km_core_src_gone(p[0]);
             kbd_debounce_init(&s_debounce[p[0] & 7]);
+            s_vendor[p[0] & 7] = 0;
         }
         break;
     default:
@@ -688,12 +718,20 @@ static void on_pc_leds(int host, uint8_t leds) {
     xSemaphoreGive(s_km);
 }
 
-// A PC that isn't connected and encrypted is never switched to.
+// A PC that isn't connected and encrypted is never switched to (km_core_set_ready).
+// After a restart both PCs reconnect within a few seconds, in any order. The PC the switch starts on
+// gets BOOT_WAIT_MS to come back before the other one may take over: otherwise whichever PC was
+// quicker would win.
+#define BOOT_WAIT_MS 5000
+static uint8_t s_start_pc;
+
 static void ready_task(void *arg) {
     bool last[2] = {false, false};
+    bool waiting = true;  // for the start PC, after the restart
     for (;;) {
+        if (waiting && (hogp_ready(s_start_pc) || now_ms() >= BOOT_WAIT_MS)) waiting = false;
         for (int pc = 0; pc < 2; pc++) {
-            bool r = hogp_ready(pc);
+            bool r = hogp_ready(pc) && !(waiting && pc != s_start_pc);
             if (r != last[pc]) {
                 last[pc] = r;
                 km_glue_lock();
@@ -729,8 +767,13 @@ esp_err_t km_glue_init(void) {
     lay.speed = 1.0f;  // acceleration is done here (ptr_curves), not in km_core
     lay.accel = 0.0f;
     km_core_init(&lay, &OUT);
-    km_core_set_ready(KM_PC1, false);
-    km_core_set_ready(KM_PC2, false);
+    // Power-up: PC 1. Any other restart: the PC that was active (two chips: the C3 kept both links).
+    esp_reset_reason_t why = esp_reset_reason();
+    bool kept = why != ESP_RST_POWERON && why != ESP_RST_BROWNOUT && (s_rtc_active & ~1u) == RTC_ACTIVE_MAGIC;
+    s_start_pc = kept ? (uint8_t)(s_rtc_active & 1) : KM_PC1;
+    s_rtc_active = RTC_ACTIVE_MAGIC | s_start_pc;
+    km_core_begin(s_start_pc);
+    ESP_LOGI(TAG, "starting on PC %d%s", s_start_pc + 1, kept ? " (active before the restart)" : "");
     xTaskCreate(ready_task, "pc_ready", 2560, NULL, 4, NULL);
     hogp_resend_os();  // PCs the C3 already knows (this chip restarted on its own)
     return ESP_OK;

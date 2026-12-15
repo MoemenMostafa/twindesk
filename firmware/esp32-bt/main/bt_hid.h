@@ -12,5 +12,6 @@ void bt_hid_request_pair(void);   // non-blocking, handled by the worker task
 void bt_hid_request_forget(void); // non-blocking, handled by the worker task
 bool bt_hid_is_pairing(void);   // from the pairing status until the next one that is not KM_BT_PAIRING
 void bt_hid_set_leds(uint8_t km_led_bits);
+void bt_hid_vendor_hook(uint8_t src, uint16_t vendor);  // weak, called as a device opens (vendor 0: not known)
 
 #endif

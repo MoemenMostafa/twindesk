@@ -2,10 +2,11 @@
 // that drives the pins is ESP-IDF only.
 #include "status_led.h"
 
-uint8_t status_led_bits(int active, uint8_t ready_bits, bool pairing, bool status_seen, uint32_t now_ms) {
+uint8_t status_led_bits(int active, uint8_t ready_bits, bool pairing, bool notice, bool status_seen, uint32_t now_ms) {
     if (pairing) return (now_ms % 500) < 250 ? 0x3 : 0x0;
-    if (!status_seen) return 0;
     if (active < 0 || active > 1) return 0;
+    if (notice) return (now_ms % 200) < 100 ? (uint8_t)(1u << active) : 0;
+    if (!status_seen) return 0;
     return (ready_bits >> active) & 1 ? (uint8_t)(1u << active) : 0;
 }
 
@@ -22,6 +23,10 @@ uint8_t status_led_bits(int active, uint8_t ready_bits, bool pairing, bool statu
 #include "hogp.h"
 #include "km_core.h"
 
+static volatile int64_t s_notice_until;  // esp_timer time; 0 = none
+
+void status_led_notice(uint32_t ms) { s_notice_until = esp_timer_get_time() + (int64_t)ms * 1000; }
+
 static void led_task(void *arg) {
     const gpio_num_t pins[2] = {CONFIG_KM_LED_PC1_GPIO, CONFIG_KM_LED_PC2_GPIO};
     for (int i = 0; i < 2; i++) {
@@ -31,8 +36,9 @@ static void led_task(void *arg) {
     }
     for (;;) {
         uint8_t ready = (hogp_ready(0) ? 1 : 0) | (hogp_ready(1) ? 2 : 0);
-        uint8_t bits = status_led_bits((int)km_core_active(), ready, bt_hid_is_pairing(), pclink_status_seen(),
-                                       (uint32_t)(esp_timer_get_time() / 1000));
+        int64_t now = esp_timer_get_time();
+        uint8_t bits = status_led_bits((int)km_core_active(), ready, bt_hid_is_pairing(), now < s_notice_until,
+                                       pclink_status_seen(), (uint32_t)(now / 1000));
         for (int i = 0; i < 2; i++) gpio_set_level(pins[i], (bits >> i) & 1);
         vTaskDelay(pdMS_TO_TICKS(50));
     }
@@ -43,5 +49,6 @@ void status_led_start(void) {
 }
 #else
 void status_led_start(void) {}
+void status_led_notice(uint32_t ms) { (void)ms; }
 #endif
 #endif

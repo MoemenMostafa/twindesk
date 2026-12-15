@@ -89,6 +89,7 @@ static void on_frame(const km_frame_t *f) {
         case 'f': hogp_forget_all(); break;
         case 'D': if (f->len >= 2) hogp_smooth(p[1]); break;
         case 'W': if (f->len >= 2) hogp_setup_window(p[1]); break;
+        case 'A': if (f->len >= 2) hogp_pair_window(p[1]); break;
         case 'O': os_detect_resend(); break;
         default: break;
         }
@@ -146,8 +147,8 @@ static void status_task(void *arg) {
 // On the ESP32 build bt_gap.c answers pairing requests; here nothing else does.
 static void gap_cb(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
     switch (e) {
-    case ESP_GAP_BLE_SEC_REQ_EVT:
-        esp_ble_gap_security_rsp(p->ble_security.ble_req.bd_addr, true);
+    case ESP_GAP_BLE_SEC_REQ_EVT:  // a PC asks to pair: hogp decides (a slot that has a PC needs Right Ctrl + P)
+        hogp_sec_req(p->ble_security.ble_req.bd_addr);
         break;
     case ESP_GAP_BLE_NC_REQ_EVT:  // numeric comparison: no display, accept (IO cap NONE "just works")
         esp_ble_confirm_reply(p->ble_security.ble_req.bd_addr, true);

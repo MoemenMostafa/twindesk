@@ -167,8 +167,10 @@ void hogp_status(void) {
     cmd('s', -1);
 }
 void hogp_forget_all(void) { cmd('f', -1); }
-void hogp_list_bonds(void) { cmd('p', -1); }
+void hogp_list_bonds(void) { cmd('p', -1); }  // the C3 lists its PCs; keyboards and mice: 's'
 void hogp_forget(int idx) { cmd('d', idx); }
 void hogp_smooth(int ms) { cmd('D', ms < 0 ? 0 : ms > 60 ? 60 : ms); }
 void hogp_setup_window(int secs) { cmd('W', secs < 0 ? 0 : secs > 255 ? 255 : secs); }
+void hogp_pair_window(int secs) { cmd('A', secs < 0 ? 0 : secs > 255 ? 255 : secs); }
+bool hogp_sec_req(const uint8_t *bda) { (void)bda; return true; }  // the PCs pair with the C3, not here
 void hogp_resend_os(void) { cmd('O', -1); }

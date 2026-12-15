@@ -56,3 +56,14 @@ bool keymap(uint8_t layout, bool mac, char c, uint8_t *mods, uint8_t *code) {
     if (layout == KEYMAP_DE) return de(mac, c, mods, code);
     return us(c, mods, code);
 }
+
+void keymap_swap_alt_gui(uint8_t *mods, uint8_t keys[6]) {
+    uint8_t m = *mods;
+    *mods = (uint8_t)((m & 0x33) | ((m & 0x44) << 1) | ((m & 0x88) >> 1));
+    for (int i = 0; i < 6; i++) {
+        uint8_t c = keys[i];
+        keys[i] = c == 0xE2 ? 0xE3 : c == 0xE3 ? 0xE2 : c == 0xE6 ? 0xE7 : c == 0xE7 ? 0xE6 : c;
+    }
+}
+
+bool keymap_apple_vendor(uint16_t vendor) { return vendor == 0x05AC || vendor == 0x004C; }

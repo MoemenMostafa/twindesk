@@ -1,0 +1,16 @@
+{
+  "name": "Twindesk rev D: ESP32 (update)",
+  "version": "4c2e56f-dirty",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32",
+      "parts": [
+        {
+          "path": "twindesk-esp32-app.bin",
+          "offset": 65536
+        }
+      ]
+    }
+  ]
+}

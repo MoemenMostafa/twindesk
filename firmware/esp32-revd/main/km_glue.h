@@ -4,6 +4,8 @@
 #include <stdint.h>
 #include "esp_err.h"
 
+#define KM_PC_PAIR_SECONDS 120  // Right Ctrl + P, the button, console P: how long a new PC may pair
+
 esp_err_t km_glue_init(void);   // after bt_gap_init(), before bt_hid_init()
 void km_glue_lock(void);        // wrap any km_core_* call made outside km_glue.c
 void km_glue_unlock(void);

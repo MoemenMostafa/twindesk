@@ -194,6 +194,7 @@ static int s_svc_started;  // BAS and DIS services started so far
 /* ------------------------------------------------------------------ connections */
 typedef struct {
     bool used, enc;
+    bool fresh;             // the slot had never had a PC when this link came: it may pair (hogp_sec_req)
     uint16_t conn_id;
     esp_bd_addr_t bda;
     uint16_t interval;  // units of 1.25 ms
@@ -299,6 +300,13 @@ static esp_timer_handle_t s_setup_tmr;
 #define HOGP_AB 0
 #endif
 
+// What this chip's BLE bond list holds: on the C3 only the PCs (keyboards and mice pair with the ESP32)
+#if HOGP_AB
+#define BONDS_WHAT "PCs"
+#else
+#define BONDS_WHAT "PCs + BLE keyboards/mice"
+#endif
+
 static int free_slots(void) {
     int n = 0;
     for (int i = 0; i < HOGP_HOSTS; i++) n += !s_host[i].used;
@@ -343,6 +351,17 @@ static void adv_update(void) {
    of a PC that isn't connected. */
 static uint8_t s_owner[HOGP_HOSTS][6];
 
+/* Who may pair. A slot that never had a PC takes any PC: a new switch, or one whose PCs were
+   forgotten, pairs with no extra step. A slot that has had a PC is still advertised while that PC is
+   away, so it can reconnect; but a new PC may pair on it only while the pairing window is open (Right
+   Ctrl + P, the button held, the console 'P'; hogp_pair_window). Without that, any computer nearby
+   could pair while the owner's PC is off, take the slot, and get everything typed on it. A bonded PC
+   never pairs again: it encrypts with the key it has. */
+static int64_t s_pair_until;  // esp_timer time the window closes; 0 = closed
+#if !HOGP_AB
+static bool s_pick_fresh;     // pick_slot_locked: the slot it picked had no PC
+#endif
+
 static void owners_load(void) {
     nvs_handle_t h;
     size_t n = sizeof(s_owner);
@@ -368,15 +387,24 @@ static bool addr_zero(const uint8_t *b) {
 }
 
 __attribute__((unused)) static int pick_slot_locked(const uint8_t *bda) {
+#if !HOGP_AB
+    s_pick_fresh = false;
     for (int i = 0; i < HOGP_HOSTS; i++)
         if (!s_host[i].used && !memcmp(s_owner[i], bda, 6)) return i;
     for (int pass = 0; pass < 2; pass++)
         for (int i = 0; i < HOGP_HOSTS; i++)
             if (!s_host[i].used && (pass || addr_zero(s_owner[i]))) {
-                memcpy(s_owner[i], bda, 6);
-                owners_save();
+                s_pick_fresh = !pass;
+                // a slot that had a PC goes to a new one only once it has paired (owner_secured)
+                if (!pass) {
+                    memcpy(s_owner[i], bda, 6);
+                    owners_save();
+                }
                 return i;
             }
+#else
+    (void)bda;
+#endif
     return -1;
 }
 
@@ -440,6 +468,69 @@ static void bond_reload(int host, const uint8_t *bda) {
         ESP_LOGI(TAG, "host %d: bond %s %s", host, s, st == 0 ? "reloaded into the stack" : "not reloaded");
     }
     free(l);
+}
+
+// The link on slot i is encrypted: a bonded PC, or one that just paired. The slot is that PC's now.
+static void owner_secured(int i) {
+    if (i < 0 || i >= HOGP_HOSTS) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool changed = s_host[i].used && memcmp(s_owner[i], s_host[i].bda, 6);
+    if (changed) {
+        memcpy(s_owner[i], s_host[i].bda, 6);
+        owners_save();
+    }
+    xSemaphoreGive(s_lock);
+}
+
+static bool pair_window_open(void) { return s_pair_until && esp_timer_get_time() < s_pair_until; }
+
+void hogp_pair_window(int secs) {
+    s_pair_until = secs > 0 ? esp_timer_get_time() + (int64_t)secs * 1000000 : 0;
+    if (secs > 0) ESP_LOGI(TAG, "pairing window open for %d s: a new PC may pair on a PC slot that isn't connected", secs);
+    else ESP_LOGI(TAG, "pairing window closed");
+}
+
+// A known bond: the PC encrypts with its key when asked, it does not pair again.
+static bool bonded(const uint8_t *bda) {
+    esp_ble_bond_dev_t *l;
+    int n = bond_list(&l), k = 0;
+    while (k < n && memcmp(l[k].bd_addr, bda, 6) && memcmp(l[k].bond_key.pid_key.static_addr, bda, 6)) k++;
+    free(l);
+    return k < n;
+}
+
+bool hogp_sec_req(const uint8_t *bda) {
+    char a[18];
+    bool window = pair_window_open();
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    int i = slot_by_bda(bda);
+    bool ok;
+#if HOGP_AB
+    // not on a PC slot (yet), or the setup device: only while the window is open
+    ok = window || (i >= 0 && s_host[i].fresh);
+#else
+    ok = i < 0 || window || s_host[i].fresh;  // one chip: no slot = a keyboard or mouse we connected to
+#endif
+    xSemaphoreGive(s_lock);
+    // A PC this switch is bonded with may pair again: the stack sometimes loses a bonded PC's key from
+    // memory (bond_reload), and that PC heals it by pairing anew.
+    bool again = !ok && bonded(bda);
+    ok = ok || again;
+    esp_ble_gap_security_rsp((uint8_t *)bda, ok);
+    if (ok) {
+        if (i >= 0)
+            ESP_LOGI(TAG, "host %d: %s pairs (%s)", i, bda_str(bda, a),
+                     again ? "a PC already bonded" : window ? "pairing window" : "a slot that had no PC");
+        return true;
+    }
+    if (i >= 0) {
+        ESP_LOGW(TAG, "%s asked to pair as PC %d, which belongs to another PC: refused. To pair a new PC there, "
+                      "press Right Ctrl + P on the switch first (2 minutes)", bda_str(bda, a), i + 1);
+        esp_ble_gap_disconnect((uint8_t *)bda);  // frees the slot for its own PC
+    } else {
+        ESP_LOGW(TAG, "%s asked to pair outside a PC slot: refused", bda_str(bda, a));
+    }
+    return false;
 }
 
 /* ------------------------------------------------------------------ GAP */
@@ -542,6 +633,7 @@ void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
         if (pc) bond_reload(i, ac->bd_addr);  // see bond_reload: this result may have wiped the key
         if (ac->success)
             ESP_LOGI(TAG, "host %d: encrypted, bonded with %s", i, bda_str(ac->bd_addr, a));
+        if (ac->success) owner_secured(i);
         if (ac->success && i >= 0) {
             esp_bd_addr_t b;
             xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -604,10 +696,9 @@ static void host_connected(int i, uint16_t conn_id, uint16_t interval, const uin
     s_host[i] = (host_t){.used = true, .conn_id = conn_id, .interval = interval, .conn_us = esp_timer_get_time()};
     memcpy(s_host[i].bda, bda, 6);
 #if HOGP_AB
-    if (memcmp(s_owner[i], bda, 6)) {
-        memcpy(s_owner[i], bda, 6);
-        owners_save();
-    }
+    s_host[i].fresh = addr_zero(s_owner[i]);  // the owner is written once the link is encrypted (owner_secured)
+#else
+    s_host[i].fresh = s_pick_fresh;
 #endif
     xSemaphoreGive(s_lock);
     ESP_LOGI(TAG, "host %d: connected %s, conn %d, interval %.2f ms", i, bda_str(bda, a), conn_id, interval * 1.25f);
@@ -868,6 +959,7 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
                 xSemaphoreTake(s_lock, portMAX_DELAY);
                 s_host[i].enc = true;
                 xSemaphoreGive(s_lock);
+                owner_secured(i);
                 ESP_LOGI(TAG, "host %d: encrypted (notifications switched on)", i);
             }
             ESP_LOGI(TAG, "host %d: notifications %s on handle %d", i,
@@ -1130,12 +1222,19 @@ static void host_check(int i) {
     host_t *h = &s_host[i];
     int64_t age = esp_timer_get_time() - h->conn_us;
     // Not encrypted 2 s after connecting: a new PC, or one that lost its key. Ask (Security Request).
+    // Not on a slot that may not pair now: a pairing we asked for skips hogp_sec_req (Bluedroid
+    // raises no SEC_REQ_EVT for it), so asking would let any PC in. A bonded PC may be asked.
     bool ask = h->used && !h->enc && !h->asked_enc && age > 2000000;
+    bool may_pair = h->fresh;
     if (ask) {
         h->asked_enc = true;
         memcpy(bda, h->bda, 6);
     }
     xSemaphoreGive(s_lock);
+    if (ask && !may_pair && !pair_window_open() && !bonded(bda)) {
+        ESP_LOGI(TAG, "host %d: not encrypted after 2 s, and not a PC this slot knows: not asking (pairing closed)", i);
+        ask = false;
+    }
     if (ask) {
         ESP_LOGI(TAG, "host %d: not encrypted after 2 s, asking for it", i);
         esp_ble_set_encryption(bda, ESP_BLE_SEC_ENCRYPT);
@@ -1383,7 +1482,10 @@ void hogp_status(void) {
                esp_ble_get_cur_sendable_packets_num(copy[i].conn_id), copy[i].q_max);
     }
     int n = esp_ble_get_bond_device_num();
-    printf("  %d BLE bonds (PCs + BLE keyboards/mice)\n", n);
+    printf("  %d BLE bonds (%s)\n", n, BONDS_WHAT);
+    int64_t left = s_pair_until - esp_timer_get_time();
+    printf("  new PCs: %s\n", pair_window_open() ? "may pair on any PC slot that isn't connected" : "only on a PC slot that never had a PC (Right Ctrl + P opens the others for 2 min)");
+    if (pair_window_open()) printf("    pairing window: %lld s left\n", (long long)(left / 1000000));
 }
 
 static int bond_list(esp_ble_bond_dev_t **out) {
@@ -1400,7 +1502,7 @@ void hogp_list_bonds(void) {
     char a[18];
     esp_ble_bond_dev_t *l;
     int n = bond_list(&l);
-    printf("%d BLE bonds (PCs + BLE keyboards/mice):\n", n);
+    printf("%d BLE bonds (%s):\n", n, BONDS_WHAT);
     for (int i = 0; i < n; i++) {
         bool irk = false;
         for (int k = 0; k < 16; k++) irk |= l[i].bond_key.pid_key.irk[k] != 0;
