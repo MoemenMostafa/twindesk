@@ -224,17 +224,22 @@ static void settle_absolute_flushes(void) {
 
 static void rel_carry_keeps_total(void) {
     int32_t sent = 0, total = 0, biggest = 0;
-    for (int i = 0; i < 20; i++) {
-        int8_t d = ptr_track_rel_step(1000, &sent);
+    // 16-bit relative reports (2026-12-15): a fast flick's 600 counts go out in one step; the old
+    // +-127 cap held them back and the switch's cursor estimate ran ahead (early edge jumps).
+    near("rel step: 1000 at once (16-bit report)", ptr_track_rel_step(1000, &sent), 1000, 0);
+    near("rel step: then nothing left", ptr_track_rel_step(1000, &sent), 0, 0);
+    sent = 0;
+    for (int i = 0; i < 4; i++) {
+        int16_t d = ptr_track_rel_step(100000, &sent);
         total += d;
         if (abs(d) > biggest) biggest = abs(d);
     }
-    near("rel carry: 1000 in steps of at most 127", biggest, 127, 0);
-    near("rel carry: nothing lost", total, 1000, 0);
-    near("rel carry: sent matches", sent, 1000, 0);
+    near("rel carry: 100000 in steps of at most 32767", biggest, 32767, 0);
+    near("rel carry: nothing lost", total, 100000, 0);
+    near("rel carry: sent matches", sent, 100000, 0);
     total = 0;
     for (int i = 0; i < 20; i++) total += ptr_track_rel_step(-300, &sent);
-    near("rel carry: back the other way", total, -1300, 0);
+    near("rel carry: back the other way", total, -100300, 0);
 }
 
 int main(void) {

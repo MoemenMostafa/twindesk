@@ -33,6 +33,16 @@ static const char *TAG = "hogp";
 /* ------------------------------------------------------------------ report map */
 // Same reports as rev A's USB device (rp2040-common/km_usb.c), with a report ID on the keyboard.
 enum { RID_KBD = 1, RID_ABS = 2, RID_REL = 3, RID_CONSUMER = 4 };
+#define REL_LEN 7  // relative report: buttons, dx lo/hi, dy lo/hi, wheel, pan
+
+static void rel_fill(uint8_t r[REL_LEN], uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel, int8_t pan) {
+    r[0] = buttons;
+    r[1] = (uint8_t)dx; r[2] = (uint8_t)((uint16_t)dx >> 8);
+    r[3] = (uint8_t)dy; r[4] = (uint8_t)((uint16_t)dy >> 8);
+    r[5] = (uint8_t)wheel; r[6] = (uint8_t)pan;
+}
+static int16_t rel_dx(const uint8_t r[REL_LEN]) { return (int16_t)(r[1] | (r[2] << 8)); }
+static int16_t rel_dy(const uint8_t r[REL_LEN]) { return (int16_t)(r[3] | (r[4] << 8)); }
 
 /* The absolute mouse is a HID service of its own, with no report ID. In one service with the
    relative mouse (report IDs 2 and 3), macOS moved the pointer from it but ignored its buttons:
@@ -58,11 +68,14 @@ static const uint8_t report_map[] = {
     0x95, 0x01, 0x75, 0x03, 0x91, 0x01,
     0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x26, 0xFF, 0x00, 0x05, 0x07, 0x19, 0x00, 0x2A, 0xFF, 0x00, 0x81, 0x00,
     0xC0,
-    // relative mouse, report ID 3 (game mode): buttons, dx, dy, wheel, pan
+    // relative mouse, report ID 3: buttons, dx, dy (16 bit each), wheel, pan. 16-bit moves since
+    // 2026-12-15: with +-127 a fast flick queued up behind the cap, the PC accelerated less than the
+    // switch's cursor estimate expected, and the edge switch came early.
     0x05, 0x01, 0x09, 0x02, 0xA1, 0x01, 0x85, RID_REL, 0x09, 0x01, 0xA1, 0x00,
     0x05, 0x09, 0x19, 0x01, 0x29, 0x05, 0x15, 0x00, 0x25, 0x01, 0x95, 0x05, 0x75, 0x01, 0x81, 0x02,
     0x95, 0x01, 0x75, 0x03, 0x81, 0x01,
-    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x03, 0x81, 0x06,
+    0x05, 0x01, 0x09, 0x30, 0x09, 0x31, 0x16, 0x01, 0x80, 0x26, 0xFF, 0x7F, 0x75, 0x10, 0x95, 0x02, 0x81, 0x06,
+    0x09, 0x38, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
     0x05, 0x0C, 0x0A, 0x38, 0x02, 0x15, 0x81, 0x25, 0x7F, 0x75, 0x08, 0x95, 0x01, 0x81, 0x06,
     0xC0, 0xC0,
     // media keys, report ID 4: one 16-bit usage
@@ -88,7 +101,7 @@ static const uint8_t P_RWW = ESP_GATT_CHAR_PROP_BIT_READ | ESP_GATT_CHAR_PROP_BI
 static const uint8_t hid_info[4] = {0x11, 0x01, 0x00, 0x02};  // bcdHID 1.11, country 0, normally connectable
 static uint8_t cp_val, pm_val = 1;                              // protocol mode: report
 static uint8_t ccc_kbd[2], ccc_abs[2], ccc_rel[2], ccc_con[2];
-static uint8_t kbd_in[8], kbd_out[1], abs_in[7], rel_in[5], con_in[2];
+static uint8_t kbd_in[8], kbd_out[1], abs_in[7], rel_in[REL_LEN], con_in[2];
 static const uint8_t ref_kbd_in[2] = {RID_KBD, 1}, ref_kbd_out[2] = {RID_KBD, 2};
 static const uint8_t ref_abs[2] = {0, 1}, ref_rel[2] = {RID_REL, 1}, ref_con[2] = {RID_CONSUMER, 1};
 static uint8_t batt = 100, ccc_batt[2];
@@ -127,7 +140,7 @@ static const esp_gatts_attr_db_t hid_db[H_NB] = {
     [H_KBD_C] = CHR(P_RN), [H_KBD] = ATTR(UUID_REPORT, ENC_R, 8, 8, kbd_in),
     [H_KBD_CCC] = CCC(ccc_kbd), [H_KBD_REF] = RREF(ref_kbd_in),
     [H_LED_C] = CHR(P_RWW), [H_LED] = ATTR(UUID_REPORT, ENC_RW, 1, 1, kbd_out), [H_LED_REF] = RREF(ref_kbd_out),
-    [H_REL_C] = CHR(P_RN), [H_REL] = ATTR(UUID_REPORT, ENC_R, 5, 5, rel_in),
+    [H_REL_C] = CHR(P_RN), [H_REL] = ATTR(UUID_REPORT, ENC_R, REL_LEN, REL_LEN, rel_in),
     [H_REL_CCC] = CCC(ccc_rel), [H_REL_REF] = RREF(ref_rel),
     [H_CON_C] = CHR(P_RN), [H_CON] = ATTR(UUID_REPORT, ENC_R, 2, 2, con_in),
     [H_CON_CCC] = CCC(ccc_con), [H_CON_REF] = RREF(ref_con),
@@ -1037,14 +1050,14 @@ static bool abs_smooth_out(host_t *h, int64_t now, uint8_t r[7]) {
 }
 
 // The same for relative: the next step from what has gone out towards the smoothed sum (at most
-// +-127 per axis, the rest next time). Counted as sent only once the stack takes it (pace_cb).
-static bool rel_smooth_out(host_t *h, int64_t now, uint8_t r[5]) {
+// +-32767 per axis, the rest next time). Counted as sent only once the stack takes it (pace_cb).
+static bool rel_smooth_out(host_t *h, int64_t now, uint8_t r[REL_LEN]) {
     if (!h->used || !h->enc || !h->rel_mode || h->push_left) return false;  // the entry push goes first
     if (!move_room(h)) return false;
     int32_t x = h->rel_sent_x, y = h->rel_sent_y;
     ptr_track_out(&h->trk, now, (int64_t)s_smooth_ms * 1000, &x, &y);
     int32_t sx = h->rel_sent_x, sy = h->rel_sent_y;
-    int8_t dx = ptr_track_rel_step(x, &sx), dy = ptr_track_rel_step(y, &sy);
+    int16_t dx = ptr_track_rel_step(x, &sx), dy = ptr_track_rel_step(y, &sy);
     if (!dx && !dy) {
         // Settled and still: bring the sums back to 0 now and then, long before they could overflow.
         if (now - h->trk.raw_last > 1000000 && (abs(h->rel_x) > (1 << 24) || abs(h->rel_y) > (1 << 24) ||
@@ -1052,7 +1065,7 @@ static bool rel_smooth_out(host_t *h, int64_t now, uint8_t r[5]) {
             rel_reset(h, false);
         return false;
     }
-    r[0] = h->buttons; r[1] = (uint8_t)dx; r[2] = (uint8_t)dy; r[3] = r[4] = 0;
+    rel_fill(r, h->buttons, dx, dy, 0, 0);
     return true;
 }
 
@@ -1167,11 +1180,11 @@ static void pace_cb(void *arg) {
         notify_h(i, abs_h[A_IN], r, 7);
         return;
     }
-    if (!notify_h(i, hid_h[H_REL], r, 5)) return;  // refused: the same move goes out next time
+    if (!notify_h(i, hid_h[H_REL], r, REL_LEN)) return;  // refused: the same move goes out next time
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (h->rel_mode && h->rel_gen == gen) {
-        h->rel_sent_x += (int8_t)r[1];
-        h->rel_sent_y += (int8_t)r[2];
+        h->rel_sent_x += rel_dx(r);
+        h->rel_sent_y += rel_dy(r);
     }
     xSemaphoreGive(s_lock);
 }
@@ -1276,7 +1289,8 @@ static void push_drain(int host) {
         bool go = h->push_left && move_room(h);
         xSemaphoreGive(s_lock);
         if (!go) return;
-        uint8_t r[5] = {0, (uint8_t)d, 0, 0, 0};
+        uint8_t r[REL_LEN];
+        rel_fill(r, 0, d, 0, 0, 0);
         if (!notify_h(host, hid_h[H_REL], r, sizeof(r))) return;  // refused: tried again in 2 ms
         xSemaphoreTake(s_lock, portMAX_DELAY);
         if (h->push_left) h->push_left += d > 0 ? -1 : 1;
@@ -1286,7 +1300,8 @@ static void push_drain(int host) {
 
 void hogp_rel(int host, uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel, int8_t pan) {
     if (host < 0 || host >= HOGP_HOSTS) return;
-    uint8_t r[5] = {buttons, (uint8_t)dx, (uint8_t)dy, (uint8_t)wheel, (uint8_t)pan};
+    uint8_t r[REL_LEN];
+    rel_fill(r, buttons, dx, dy, wheel, pan);
     if (s_smooth_ms <= 0) {  // off: each move goes out as it comes
         notify(host, H_REL, r, sizeof(r));
         return;
@@ -1322,7 +1337,7 @@ void hogp_rel(int host, uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel, int
         bool now_out = buttons != h->buttons || wheel || pan;  // a click or scroll with a move: at once
         h->buttons = buttons;
         if (now_out) {
-            r[1] = r[2] = 0;
+            rel_fill(r, buttons, 0, 0, wheel, pan);
             direct = true;
         }
     }

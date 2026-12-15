@@ -198,10 +198,10 @@ void ptr_track_settle(ptr_track_t *k, int64_t now) {
     k->bridging = k->starving = k->burst = false;
 }
 
-int8_t ptr_track_rel_step(int32_t target, int32_t *sent) {
+int16_t ptr_track_rel_step(int32_t target, int32_t *sent) {
     int32_t d = target - *sent;
-    if (d > 127) d = 127;
-    if (d < -127) d = -127;
+    if (d > 32767) d = 32767;
+    if (d < -32767) d = -32767;
     *sent += d;
-    return (int8_t)d;
+    return (int16_t)d;
 }
