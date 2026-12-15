@@ -1,5 +1,13 @@
 # Twindesk firmware
 
+**Rev D (current):** `esp32-revd/` (ESP32-DevKitC V4: keyboard and mouse host, switching) and `c3-revd/`
+(ESP32-C3-Zero: Bluetooth LE to both PCs). Build and flash: [`esp32-revd/README.md`](esp32-revd/README.md)
+and the [build guide](../docs/guide/build-guide.md). Both use ESP-IDF 5.5.6; the ESP32 build expects
+`patches/esp-idf-5.5.6-peer-conn-params-hook.patch` applied to ESP-IDF (it builds without it, but then
+cannot adjust the mouse's connection parameters). `release.sh` builds both and writes the flasher images.
+
+Revs A–C (USB to the PCs):
+
 | Folder | Chip | Toolchain |
 |---|---|---|
 | `esp32-bt/` | ESP32-WROOM-32E | ESP-IDF 5.x (see its own README) |

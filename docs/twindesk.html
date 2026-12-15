@@ -193,13 +193,13 @@ footer{font-family:var(--f-mono);font-size:12px;color:var(--muted);border-top:1p
   <div>
     <div class="eyebrow">Hardware · two computers, one keyboard and mouse</div>
     <h1>Twindesk</h1>
-    <p class="lede">Any keyboard and mouse, wired or Bluetooth, shared by two computers. Move the cursor past the edge of one screen and it continues on the other.</p>
+    <p class="lede">One keyboard and mouse shared by two computers. Move the cursor past the edge of one screen and it continues on the other.</p>
     <div class="revsel"><span class="lbl">Board revision</span>
       <div class="seg" id="rev" role="group" aria-label="Board revision">
-        <button type="button" data-r="a" aria-pressed="true">Rev A · bare chips</button>
-        <button type="button" data-r="b" aria-pressed="false">Rev B · hand reflow</button>
+        <button type="button" data-r="d" aria-pressed="true">Rev D · DIY kit</button>
         <button type="button" data-r="c" aria-pressed="false">Rev C · side ports</button>
-        <button type="button" data-r="d" aria-pressed="false">Rev D · DIY kit</button>
+        <button type="button" data-r="b" aria-pressed="false">Rev B · hand reflow</button>
+        <button type="button" data-r="a" aria-pressed="false">Rev A · bare chips</button>
       </div>
       <span class="muted" id="revNote">97 parts, assembled by JLCPCB</span>
     </div>
@@ -1334,13 +1334,11 @@ function setRev(r){
   ['tbRev','tbDate','tbParts','revNote'].forEach((id,i)=>{document.getElementById(id).textContent=RV.tb[i];});
   document.getElementById('tbBoard').textContent=RV.dims[0];document.getElementById('tbShell').textContent=RV.dims[1];document.getElementById('ftRev').textContent=RV.tb[0].split('· ')[1];
   drawTop();if(window.__kmRebuild3D)window.__kmRebuild3D();
-  if(history.replaceState)history.replaceState(null,'',r!=='a'?'#rev-'+r:location.pathname+location.search);
+  if(history.replaceState)history.replaceState(null,'',r!=='d'?'#rev-'+r:location.pathname+location.search);
 }
 document.querySelectorAll('#rev button').forEach(b=>b.addEventListener('click',()=>setRev(b.dataset.r)));
-document.body.dataset.rev='a';
-if(location.hash==='#rev-b')setRev('b');
-if(location.hash==='#rev-c'||location.hash==='#hrevc')setRev('c');
-if(location.hash==='#rev-d'||location.hash==='#hrevd')setRev('d');
+/* rev D is the current revision: the page opens on it; #rev-a, #rev-b, #rev-c open an earlier one */
+setRev(location.hash==='#rev-a'?'a':location.hash==='#rev-b'?'b':location.hash==='#rev-c'||location.hash==='#hrevc'?'c':'d');
 const tTr=document.getElementById('tTraces');
 tTr.addEventListener('click',()=>{showTr=!showTr;tTr.setAttribute('aria-pressed',String(showTr));drawTop();});
 
