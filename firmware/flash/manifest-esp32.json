@@ -1,6 +1,6 @@
 {
   "name": "Twindesk rev D: ESP32",
-  "version": "4c2e56f-dirty",
+  "version": "ec5c57f",
   "new_install_prompt_erase": true,
   "builds": [
     {
