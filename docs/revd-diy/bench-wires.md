@@ -1,6 +1,6 @@
 # Rev D DIY kit: bench proof of the four extra wires
 
-Status: Steps 4-5 pass 2026-12-15 (R3 must be 330 Ohm; flashing through the C3 works after the bridge RX-buffer fix). Step 6 pass; 3V3 rail 3.33 V, pass. Bench complete.
+Status: Steps 4-5 pass 2026-12-15 (R3 must be 330 Ohm; flashing through the C3 works after the bridge RX-buffer fix). Step 6 pass; 3V3 rail must be re-measured with the diode fitted (the bench link was a plain wire).
 
 ## Wiring under test
 
@@ -91,7 +91,8 @@ Plug in the DevKit's micro-USB as well and repeat Step 4. Record what happens (R
 ### 3V3 rail check (power decision)
 With only the C3's USB-C plugged in, measure the DevKit 3V3 pin during BLE activity. Pass: at least 3.20 V.
 - Measured V: **3.33 V** (owner's multimeter, 2026-12-15, DevKit powered from the C3's 5V; keyboard/mouse/PC links up). No brownout reset seen all day, including a full 1 MB flash through the bridge.
-- Pass/fail: **pass** (>= 3.20 V). Note: whether the bench 5V link had the diode fitted was not confirmed; the PCB keeps D3.
+- Pass/fail: **not valid for the PCB yet.** Follow-up measurement the same day: C3 5V = 5.13 V, DevKit 5V = 5.13 V, so the bench 5V link was a plain wire (no diode drop). The 3.33 V was measured without the diode. Repeat with the Schottky fitted (expect DevKit 5V about 0.2-0.45 V below the C3's, and 3V3 >= 3.20 V).
+- Worst-case retest with a **1N4007** (silicon, the only power diode on hand; drops more than the PCB's 1N5822): C3 5V 5.09 V, DevKit 5V 4.28 V (0.81 V drop), **DevKit 3V3 2.88 V — fail** (ESP32 minimum 3.0 V). Repeat reading, same setup: DevKit 5V 4.30 V, 3V3 3.00 V (3V3 moves with radio load; still at the minimum, so still a fail). So the AMS1117 needed about 1.4 V of headroom at this load: 3.3 V out needs about 4.7 V in. Estimate for the 1N5822 (about 0.4 V at 250 mA): 5.09 - 0.4 = 4.69 V in, about 3.29 V out — thin, and below 3.2 V on a 4.9 V USB port. Reference (DevKit on its own micro-USB only, C3 unplugged): DevKit 5V 5.09 V, 3V3 3.30 V. So the stock DevKit gets the port's full voltage: this clone has little or no diode between its micro-USB and its 5V pin, and any drop in our 5V path is a real downgrade from stock. It also means that in Step 6 (plain wire, both cables in) the two USB ports' 5V were probably joined directly, not through a DevKit diode; no harm seen (both ~5.1 V, nothing warm), but the guide must not rely on a DevKit diode. **Owner's decision (2026-12-15): D3 becomes an ideal-diode IC**, TI LM66100DCKR (LCSC C2869734, SC-70-6, JLCPCB Extended part, TI status Active; 1.5 A, ~79 mOhm at 5 V so ~25 mV drop at 300 mA, reverse-current blocking, CE to GND). It is the kit's only SMD part, so JLCPCB assembles it (PCBA, one side). To confirm during the PCB regeneration: the datasheet's CE-to-GND ideal-diode connection and any recommended VIN/VOUT capacitors, VIN abs-max vs USB hot-plug, and live stock/price.
 
 ### Resistor value
 - **R3 (C3 GPIO5 TX -> ESP32 U0RXD): 330 Ohm.** 1 kOhm fails: on the DevKitC the CP2102N TXD sits on U0RXD with 0 Ohm and stays powered from VDD33 even with the micro-USB unplugged, so it holds the line high; from the pass/fail pair its pull is roughly 1-3 kOhm. 330 Ohm passed every test. Contention when both USB cables are in: at most 3.3 V / 330 Ohm = 10 mA (Step 6 to confirm).
