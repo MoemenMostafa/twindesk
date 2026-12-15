@@ -28,7 +28,8 @@ which made crossing back after pushing the far edge take a long extra push.
 
 ## Non-goals
 
-- Tray icon on Linux (GNOME has none without an extension). Windows gets one (cheap there).
+- ~~Tray icon on Linux~~ — reversed for 0.2.1, owner: "yes, build it as 0.2.1 for gnome and kde"
+  (see "Linux top-bar icon"). GNOME without the AppIndicator extension still shows nothing.
 - Layouts other than us/de; a PC with another layout gets no `layout` line and the switch types as US.
 - Mouse speed on Linux desktops other than GNOME/Cinnamon (gsettings) and KDE (kcminputrc).
 - Code signing for Windows (no certificate); see SmartScreen below.
@@ -100,6 +101,22 @@ version | speed | layout | expected lines joined by `;`.
 - Install (`install.sh`, Linux branch): download the released file to `~/.local/bin/twindesk-helper`,
   write `~/.config/autostart/twindesk-helper.desktop`, stop an old copy, start the new one detached.
   No sudo.
+
+## Linux top-bar icon (0.2.1; owner: "yes, build it as 0.2.1 for gnome and kde")
+
+- A StatusNotifierItem (`org.kde.StatusNotifierItem-<pid>-1`, object `/StatusNotifierItem`) with a
+  `com.canonical.dbusmenu` menu at `/MenuBar`, written with Gio on the session bus: no new packages.
+  Registers with `org.kde.StatusNotifierWatcher` and again whenever the watcher comes back. KDE
+  Plasma shows it natively; GNOME shows it with the AppIndicator extension (Ubuntu ships it on).
+- Icon: the Mac menu-bar drawing as SVG in `~/.local/share/twindesk/icons` (`IconThemePath`,
+  `IconName` `twindesk-helper`), drawn in `currentColor` with class `ColorScheme-Text` so KDE
+  recolours it for light panels; light (#f2f2f2) by default for GNOME's dark top bar.
+- Menu: "Twindesk X.Y.Z" and the status line ("Connected: PC 1 · 1920×1080, 1 screen" or "Looking
+  for the switch…"), both greyed; Send setup now; Other PC on the left / on the right (radio); Quit
+  Twindesk. The tooltip is the status line.
+- Other PC side is now a Linux setting too: saved as `other=left|right` in
+  `$XDG_CONFIG_HOME/twindesk/helper.conf`, sent in the full set (`other` line) only once picked.
+- No icon host on the session bus: the helper runs as before, without an icon.
 
 ## Windows helper
 

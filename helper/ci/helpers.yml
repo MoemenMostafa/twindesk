@@ -1,10 +1,12 @@
 # Builds the Twindesk helpers and publishes them as one release (copied to edge-km-setup as
-# .github/workflows/helpers.yml). Push a tag helper-vX.Y.Z to release; run it by hand to only test
-# and build. One release for all helpers: each installer downloads from releases/latest.
+# .github/workflows/helpers.yml). Push a tag helper-vX.Y.Z to release; a push to any branch (or a run
+# by hand) only tests and builds. One release for all helpers: each installer downloads from
+# releases/latest.
 name: Helpers
 
 on:
   push:
+    branches: ['**']
     tags: ['helper-v*']
   workflow_dispatch:
 

@@ -167,6 +167,85 @@ def xkb_query_layout(text):
     return layout_from_xkb(m.group(1).split(",")[0]) if m else None
 
 
+# ---- the top-bar icon's menu (pure; the D-Bus side is the Tray class) ----
+
+MENU_VERSION, MENU_STATUS, MENU_SEND, MENU_LEFT, MENU_RIGHT, MENU_QUIT = 1, 2, 4, 5, 6, 8
+_ACTIONS = {MENU_SEND: "send", MENU_LEFT: "left", MENU_RIGHT: "right", MENU_QUIT: "quit"}
+
+# Two screens, the pointer crossing between them (helper/icon/menubar.svg, padded square). Drawn in
+# the panel's text colour: KDE swaps the ColorScheme-Text colour for its own; GNOME's top bar is dark
+# in every theme, so the default is light.
+TRAY_ICON_SVG = """<svg xmlns="http://www.w3.org/2000/svg" width="22" height="22" viewBox="0 -2 22 22">
+  <style id="current-color-scheme">.ColorScheme-Text { color:#f2f2f2; }</style>
+  <defs>
+    <mask id="knockout">
+      <rect y="-2" width="22" height="22" fill="#fff"/>
+      <path d="M9 4.6l6.4 4.8-2.8.65 1.7 3.2-1.45.8-1.7-3.2L9 12.6z" fill="none" stroke="#000" stroke-width="2.2" stroke-linejoin="round"/>
+    </mask>
+  </defs>
+  <g class="ColorScheme-Text" style="fill:none;stroke:currentColor" mask="url(#knockout)" stroke-width="1.6" stroke-linejoin="round">
+    <rect x="0.8" y="3" width="8.4" height="12" rx="1.5"/>
+    <rect x="12.8" y="3" width="8.4" height="12" rx="1.5"/>
+  </g>
+  <path class="ColorScheme-Text" style="fill:currentColor;stroke:currentColor" d="M9 4.6l6.4 4.8-2.8.65 1.7 3.2-1.45.8-1.7-3.2L9 12.6z" stroke-width=".5" stroke-linejoin="round"/>
+</svg>
+"""
+
+
+def status_text(switch_name, rects):
+    """The menu's status line, as on the Mac: 'Connected: PC 1 · 1920×1080, 1 screen'."""
+    if not switch_name:
+        return "Looking for the switch…"
+    w, h = desktop_size(rects)
+    count = "1 screen" if len(rects) == 1 else "%d screens" % len(rects)
+    return "Connected: %s · %d×%d, %s" % (pc_label(switch_name), w, h, count)
+
+
+def menu_items(version, status, side):
+    """The menu, top to bottom: [(id, dbusmenu properties)]."""
+    def radio(label, on):
+        return {"label": label, "toggle-type": "radio", "toggle-state": 1 if on else 0}
+    return [
+        (MENU_VERSION, {"label": "Twindesk %s" % version, "enabled": False}),
+        (MENU_STATUS, {"label": status, "enabled": False}),
+        (3, {"type": "separator"}),
+        (MENU_SEND, {"label": "Send setup now"}),
+        (MENU_LEFT, radio("Other PC is on the left", side == "left")),
+        (MENU_RIGHT, radio("Other PC is on the right", side == "right")),
+        (7, {"type": "separator"}),
+        (MENU_QUIT, {"label": "Quit Twindesk"}),
+    ]
+
+
+def menu_layout(items):
+    """dbusmenu GetLayout's tree: (0, root properties, [(id, properties, [])...])."""
+    return (0, {"children-display": "submenu"}, [(i, props, []) for i, props in items])
+
+
+def menu_action(item_id):
+    return _ACTIONS.get(item_id)
+
+
+def load_side(path):
+    """The side the user picked for the other PC ('left'/'right'), from helper.conf; None if unset."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            for line in f:
+                k, _, v = line.strip().partition("=")
+                if k == "other" and v in ("left", "right"):
+                    return v
+    except OSError:
+        pass
+    return None
+
+
+def save_side(path, side):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w", encoding="utf-8") as f:
+        f.write("other=%s\n" % side)
+    os.replace(path + ".new", path)
+
+
 # ---- updates (the logic is pure; the network calls are passed in) ----
 
 def release_version(url):
@@ -426,6 +505,235 @@ class Switch:
                                   None, None, 0, changed)
 
 
+SNI_XML = """<node>
+ <interface name="org.kde.StatusNotifierItem">
+  <property name="Category" type="s" access="read"/>
+  <property name="Id" type="s" access="read"/>
+  <property name="Title" type="s" access="read"/>
+  <property name="Status" type="s" access="read"/>
+  <property name="WindowId" type="i" access="read"/>
+  <property name="IconName" type="s" access="read"/>
+  <property name="IconThemePath" type="s" access="read"/>
+  <property name="ToolTip" type="(sa(iiay)ss)" access="read"/>
+  <property name="ItemIsMenu" type="b" access="read"/>
+  <property name="Menu" type="o" access="read"/>
+  <method name="ContextMenu"><arg name="x" type="i" direction="in"/><arg name="y" type="i" direction="in"/></method>
+  <method name="Activate"><arg name="x" type="i" direction="in"/><arg name="y" type="i" direction="in"/></method>
+  <method name="SecondaryActivate"><arg name="x" type="i" direction="in"/><arg name="y" type="i" direction="in"/></method>
+  <method name="Scroll"><arg name="delta" type="i" direction="in"/><arg name="orientation" type="s" direction="in"/></method>
+  <signal name="NewIcon"/>
+  <signal name="NewTitle"/>
+  <signal name="NewToolTip"/>
+  <signal name="NewStatus"><arg name="status" type="s"/></signal>
+ </interface>
+</node>"""
+
+MENU_XML = """<node>
+ <interface name="com.canonical.dbusmenu">
+  <property name="Version" type="u" access="read"/>
+  <property name="TextDirection" type="s" access="read"/>
+  <property name="Status" type="s" access="read"/>
+  <property name="IconThemePath" type="as" access="read"/>
+  <method name="GetLayout">
+   <arg type="i" name="parentId" direction="in"/><arg type="i" name="recursionDepth" direction="in"/>
+   <arg type="as" name="propertyNames" direction="in"/>
+   <arg type="u" name="revision" direction="out"/><arg type="(ia{sv}av)" name="layout" direction="out"/>
+  </method>
+  <method name="GetGroupProperties">
+   <arg type="ai" name="ids" direction="in"/><arg type="as" name="propertyNames" direction="in"/>
+   <arg type="a(ia{sv})" name="properties" direction="out"/>
+  </method>
+  <method name="GetProperty">
+   <arg type="i" name="id" direction="in"/><arg type="s" name="name" direction="in"/>
+   <arg type="v" name="value" direction="out"/>
+  </method>
+  <method name="Event">
+   <arg type="i" name="id" direction="in"/><arg type="s" name="eventId" direction="in"/>
+   <arg type="v" name="data" direction="in"/><arg type="u" name="timestamp" direction="in"/>
+  </method>
+  <method name="EventGroup">
+   <arg type="a(isvu)" name="events" direction="in"/><arg type="ai" name="idErrors" direction="out"/>
+  </method>
+  <method name="AboutToShow"><arg type="i" name="id" direction="in"/><arg type="b" name="needUpdate" direction="out"/></method>
+  <method name="AboutToShowGroup">
+   <arg type="ai" name="ids" direction="in"/><arg type="ai" name="updatesNeeded" direction="out"/>
+   <arg type="ai" name="idErrors" direction="out"/>
+  </method>
+  <signal name="ItemsPropertiesUpdated"><arg type="a(ia{sv})" name="updatedProps"/><arg type="a(ias)" name="removedProps"/></signal>
+  <signal name="LayoutUpdated"><arg type="u" name="revision"/><arg type="i" name="parent"/></signal>
+  <signal name="ItemActivationRequested"><arg type="i" name="id"/><arg type="u" name="timestamp"/></signal>
+ </interface>
+</node>"""
+
+
+def _data_dir():
+    return os.path.join(os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"), "twindesk")
+
+
+def conf_path():
+    return os.path.join(os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config"),
+                        "twindesk", "helper.conf")
+
+
+class Tray:
+    """The top-bar icon and its menu, as a StatusNotifierItem with a dbusmenu: shown by KDE, and by
+    GNOME with the AppIndicator extension (Ubuntu has it on). With no host the helper works on, iconless."""
+
+    ICON = "twindesk-helper"
+
+    def __init__(self, on_action):
+        self.on_action = on_action
+        self.items = []
+        self.tooltip = ""
+        self.revision = 1
+        self.bus = None
+        self.name = "org.kde.StatusNotifierItem-%d-1" % os.getpid()
+        self.icon_dir = os.path.join(_data_dir(), "icons")
+
+    def _write_icon(self):
+        # beside the theme folders (unthemed lookup) and in hicolor, for hosts that look only there
+        for d in (self.icon_dir, os.path.join(self.icon_dir, "hicolor", "scalable", "apps")):
+            path = os.path.join(d, self.ICON + ".svg")
+            try:
+                with open(path, encoding="utf-8") as f:
+                    if f.read() == TRAY_ICON_SVG:
+                        continue
+            except OSError:
+                pass
+            os.makedirs(d, exist_ok=True)
+            with open(path + ".new", "w", encoding="utf-8") as f:
+                f.write(TRAY_ICON_SVG)
+            os.replace(path + ".new", path)
+
+    def start(self):
+        from gi.repository import Gio, GLib
+        try:
+            self._write_icon()
+            self.bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            sni = Gio.DBusNodeInfo.new_for_xml(SNI_XML).interfaces[0]
+            menu = Gio.DBusNodeInfo.new_for_xml(MENU_XML).interfaces[0]
+            # register_object_with_closures2 (GLib 2.84+) replaces register_object, which now warns
+            register = getattr(self.bus, "register_object_with_closures2", self.bus.register_object)
+            register("/StatusNotifierItem", sni, self._sni_call, self._sni_prop, None)
+            register("/MenuBar", menu, self._menu_call, self._menu_prop, None)
+            # the name first (synchronously), so a host never looks it up before it is ours
+            self.bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                               "RequestName", GLib.Variant("(su)", (self.name, 4)), None,
+                               Gio.DBusCallFlags.NONE, 3000, None)
+        except (GLib.Error, OSError) as e:
+            log("no top-bar icon: %s" % e)
+            self.bus = None
+            return
+        # register now and again whenever the panel restarts (a GNOME Shell restart, a KDE panel crash)
+        Gio.bus_watch_name_on_connection(self.bus, "org.kde.StatusNotifierWatcher",
+                                         Gio.BusNameWatcherFlags.NONE, self._watcher_up, None)
+
+    def _watcher_up(self, bus, _name, _owner):
+        from gi.repository import Gio, GLib
+
+        def done(conn, res):
+            try:
+                conn.call_finish(res)
+            except GLib.Error as e:
+                log("top bar didn't take the icon: %s" % e.message)
+
+        bus.call("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher", "org.kde.StatusNotifierWatcher",
+                 "RegisterStatusNotifierItem", GLib.Variant("(s)", (self.name,)), None,
+                 Gio.DBusCallFlags.NONE, 5000, None, done)
+
+    def update(self, version, status, side):
+        items = menu_items(version, status, side)
+        if items == self.items:
+            return
+        self.items = items
+        self.tooltip = status
+        if self.bus:
+            from gi.repository import GLib
+            self.revision += 1
+            self.bus.emit_signal(None, "/MenuBar", "com.canonical.dbusmenu", "LayoutUpdated",
+                                 GLib.Variant("(ui)", (self.revision, 0)))
+            self.bus.emit_signal(None, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "NewToolTip", None)
+
+    # ---- D-Bus handlers ----
+
+    @staticmethod
+    def _props(props):
+        from gi.repository import GLib
+        out = {}
+        for k, v in props.items():
+            if isinstance(v, bool):
+                out[k] = GLib.Variant("b", v)
+            elif isinstance(v, int):
+                out[k] = GLib.Variant("i", v)
+            else:
+                out[k] = GLib.Variant("s", v)
+        return out
+
+    def _node(self, item_id, props, children):
+        from gi.repository import GLib
+        return (item_id, self._props(props),
+                [GLib.Variant("(ia{sv}av)", self._node(*c)) for c in children])
+
+    def _sni_prop(self, _conn, _sender, _path, _iface, prop):
+        from gi.repository import GLib
+        values = {
+            "Category": ("s", "Hardware"), "Id": ("s", "twindesk-helper"), "Title": ("s", "Twindesk"),
+            "Status": ("s", "Active"), "WindowId": ("i", 0), "IconName": ("s", self.ICON),
+            "IconThemePath": ("s", self.icon_dir), "ItemIsMenu": ("b", True), "Menu": ("o", "/MenuBar"),
+            "ToolTip": ("(sa(iiay)ss)", (self.ICON, [], "Twindesk", self.tooltip)),
+        }
+        t, v = values[prop]
+        return GLib.Variant(t, v)
+
+    def _sni_call(self, _conn, _sender, _path, _iface, _method, _params, invocation):
+        invocation.return_value(None)  # ItemIsMenu: the host opens the menu itself on any click
+
+    def _menu_prop(self, _conn, _sender, _path, _iface, prop):
+        from gi.repository import GLib
+        values = {"Version": ("u", 3), "TextDirection": ("s", "ltr"), "Status": ("s", "normal"),
+                  "IconThemePath": ("as", [])}
+        t, v = values[prop]
+        return GLib.Variant(t, v)
+
+    def _event(self, item_id, event_id):
+        action = menu_action(item_id)
+        if event_id == "clicked" and action:
+            from gi.repository import GLib
+            GLib.idle_add(self.on_action, action)
+
+    def _menu_call(self, _conn, _sender, _path, _iface, method, params, invocation):
+        from gi.repository import GLib
+        args = params.unpack()
+        by_id = dict(self.items)
+        if method == "GetLayout":
+            parent = args[0]
+            if parent == 0:
+                node = self._node(*menu_layout(self.items))
+            else:
+                node = self._node(parent, by_id.get(parent, {}), [])
+            invocation.return_value(GLib.Variant("(u(ia{sv}av))", (self.revision, node)))
+        elif method == "GetGroupProperties":
+            ids = args[0] or [i for i, _ in self.items]
+            invocation.return_value(GLib.Variant("(a(ia{sv}))", (
+                [(i, self._props(by_id[i])) for i in ids if i in by_id],)))
+        elif method == "GetProperty":
+            v = self._props(by_id.get(args[0], {})).get(args[1], GLib.Variant("s", ""))
+            invocation.return_value(GLib.Variant("(v)", (v,)))
+        elif method == "Event":
+            self._event(args[0], args[1])
+            invocation.return_value(None)
+        elif method == "EventGroup":
+            for item_id, event_id, _data, _ts in args[0]:
+                self._event(item_id, event_id)
+            invocation.return_value(GLib.Variant("(ai)", ([],)))
+        elif method == "AboutToShow":
+            invocation.return_value(GLib.Variant("(b)", (False,)))
+        elif method == "AboutToShowGroup":
+            invocation.return_value(GLib.Variant("(aiai)", ([], [])))
+        else:
+            invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)
+
+
 class Helper:
     def __init__(self):
         from gi.repository import GLib
@@ -436,10 +744,35 @@ class Helper:
         self.last_sent = None     # the full set last sent there
         self._debounce = 0
         self._recheck = 0
+        self.conf = conf_path()
+        self.side = load_side(self.conf)
+        self.tray = Tray(self._menu_action)
+        self.loop = None
 
     def lines(self):
-        return setup_lines("linux", self.desktop.screens(), None, VERSION,
+        return setup_lines("linux", self.desktop.screens(), self.side, VERSION,
                            self.desktop.speed(), self.desktop.layout())
+
+    def _update_tray(self):
+        if self.tray:
+            name = self.target[1] if self.target else None
+            self.tray.update(VERSION, status_text(name, self.desktop.screens()), self.side)
+
+    def _menu_action(self, action):
+        """A click in the top-bar menu (on the main loop)."""
+        if action == "quit":
+            log("quit from the menu")
+            self.loop.quit()
+            return False
+        if action in ("left", "right"):
+            self.side = action
+            save_side(self.conf, action)
+        if self.target:
+            lines = self.lines()
+            if self.send(lines):
+                self.last_sent = lines
+        self._update_tray()
+        return False
 
     def send(self, lines):
         """The lines to the switch. A refused write drops the target, so the 5 s check looks again."""
@@ -461,6 +794,7 @@ class Helper:
             lines = self.lines()
             if self.send(lines):
                 self.last_sent = lines
+        self._update_tray()
         return True
 
     def tick(self):
@@ -473,6 +807,7 @@ class Helper:
                 self.last_sent = lines
         elif not self.switch.write(self.target[2], lines[0]):
             self.target = None
+        self._update_tray()
         return True
 
     def _screens_changed(self):
@@ -486,6 +821,7 @@ class Helper:
             lines = self.lines()
             if lines != self.last_sent and self.send(lines):
                 self.last_sent = lines
+        self._update_tray()
         return False
 
     def _bt_changed(self):
@@ -522,6 +858,7 @@ class Helper:
         os.execv(sys.executable, [sys.executable, path])
 
     def run(self):
+        self.tray.start()
         self.check()
         self.switch.watch(self._bt_changed)
         self.GLib.timeout_add_seconds(CHECK_S, lambda: self.check() if not self.target else True)
@@ -533,7 +870,8 @@ class Helper:
             return False
 
         self.GLib.timeout_add_seconds(UPDATE_FIRST_S, first_update_check)
-        self.GLib.MainLoop().run()
+        self.loop = self.GLib.MainLoop()
+        self.loop.run()
 
 
 def take_lock():

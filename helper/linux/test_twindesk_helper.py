@@ -113,6 +113,7 @@ class Review(unittest.TestCase):
 
         h = object.__new__(th.Helper)
         h.switch, h.desktop = Refusing(), Desk()
+        h.side, h.tray = None, None
         h.target = ("/org/bluez/hci0/dev_X", "Twindesk PC 1", "/org/bluez/hci0/dev_X/service1/char2")
         h.last_sent = ["helper dev", "os linux", "speed 0", "screen 1920x1080", "layout us"]
         h.tick()
@@ -222,6 +223,124 @@ class Update(unittest.TestCase):
 
         self.assertEqual(self._worker(offline)[1], [])
         self.assertEqual(self._worker(lambda *a: None)[1], [])
+
+
+class TrayMenu(unittest.TestCase):
+    def test_status_text(self):
+        self.assertEqual(th.status_text("Twindesk PC 1", [(0, 0, 1920, 1080)]),
+                         "Connected: PC 1 · 1920×1080, 1 screen")
+        self.assertEqual(th.status_text("Twindesk PC 2", [(0, 0, 1920, 1080), (1920, 0, 1280, 1024)]),
+                         "Connected: PC 2 · 3200×1080, 2 screens")
+        self.assertEqual(th.status_text(None, [(0, 0, 1920, 1080)]), "Looking for the switch…")
+
+    def test_menu_items(self):
+        items = th.menu_items("0.2.1", "Connected: PC 1 · 1920×1080, 1 screen", "left")
+        ids = [i for i, _ in items]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertNotIn(0, ids)  # 0 is the menu itself
+        by_id = dict(items)
+        self.assertEqual(items[0][1], {"label": "Twindesk 0.2.1", "enabled": False})
+        self.assertEqual(items[1][1], {"label": "Connected: PC 1 · 1920×1080, 1 screen", "enabled": False})
+        self.assertEqual(by_id[th.MENU_SEND]["label"], "Send setup now")
+        self.assertEqual(by_id[th.MENU_LEFT], {"label": "Other PC is on the left", "toggle-type": "radio",
+                                               "toggle-state": 1})
+        self.assertEqual(by_id[th.MENU_RIGHT]["toggle-state"], 0)
+        self.assertEqual(by_id[th.MENU_QUIT]["label"], "Quit Twindesk")
+        self.assertEqual(sum(1 for _, p in items if p.get("type") == "separator"), 2)
+        none = dict(th.menu_items("0.2.1", "x", None))
+        self.assertEqual((none[th.MENU_LEFT]["toggle-state"], none[th.MENU_RIGHT]["toggle-state"]), (0, 0))
+
+    def test_menu_layout(self):
+        items = th.menu_items("0.2.1", "x", "right")
+        root = th.menu_layout(items)
+        self.assertEqual(root[0], 0)
+        self.assertEqual(root[1], {"children-display": "submenu"})
+        self.assertEqual([c[0] for c in root[2]], [i for i, _ in items])
+        self.assertTrue(all(c[2] == [] for c in root[2]))
+
+    def test_menu_action(self):
+        self.assertEqual(th.menu_action(th.MENU_SEND), "send")
+        self.assertEqual(th.menu_action(th.MENU_LEFT), "left")
+        self.assertEqual(th.menu_action(th.MENU_RIGHT), "right")
+        self.assertEqual(th.menu_action(th.MENU_QUIT), "quit")
+        self.assertIsNone(th.menu_action(1))  # the version line
+        self.assertIsNone(th.menu_action(999))
+
+    def test_side_setting(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d)
+        path = os.path.join(d, "twindesk", "helper.conf")
+        self.assertIsNone(th.load_side(path))
+        th.save_side(path, "right")
+        self.assertEqual(th.load_side(path), "right")
+        th.save_side(path, "left")
+        self.assertEqual(th.load_side(path), "left")
+        with open(path, "w") as f:
+            f.write("other=up\n")
+        self.assertIsNone(th.load_side(path))
+
+    def test_tray_icon(self):
+        import xml.etree.ElementTree as ET
+        root = ET.fromstring(th.TRAY_ICON_SVG)
+        self.assertTrue(root.tag.endswith("svg"))
+        self.assertIn("ColorScheme-Text", th.TRAY_ICON_SVG)  # KDE recolours it for light and dark panels
+
+
+    def _menu_helper(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d)
+
+        class Recording:
+            sent = []
+
+            def write(self, path, line):
+                self.sent.append(line)
+                return True
+
+        class Desk:
+            def screens(self): return [(0, 0, 1920, 1080)]
+            def speed(self): return 0.0
+            def layout(self): return "us"
+
+        class Tray:
+            shown = []
+
+            def update(self, version, status, side):
+                self.shown.append((version, status, side))
+
+        class Loop:
+            quit_called = False
+
+            def quit(self):
+                Loop.quit_called = True
+
+        h = object.__new__(th.Helper)
+        h.switch, h.desktop, h.tray, h.loop = Recording(), Desk(), Tray(), Loop()
+        h.side, h.conf = None, os.path.join(d, "twindesk", "helper.conf")
+        h.target = ("/dev", "Twindesk PC 1", "/dev/char")
+        h.last_sent = ["helper dev", "os linux", "speed 0", "screen 1920x1080", "layout us"]
+        return h
+
+    def test_picking_a_side_saves_and_sends(self):
+        h = self._menu_helper()
+        h._menu_action("left")
+        self.assertEqual(th.load_side(h.conf), "left")
+        self.assertEqual(h.switch.sent, ["helper dev", "os linux", "speed 0", "screen 1920x1080", "other left",
+                                         "layout us"])
+        self.assertEqual(h.tray.shown[-1], ("dev", "Connected: PC 1 · 1920×1080, 1 screen", "left"))
+
+    def test_send_now_sends_the_full_set_again(self):
+        h = self._menu_helper()
+        h._menu_action("send")
+        self.assertEqual(h.switch.sent, h.last_sent)
+        self.assertEqual(len(h.switch.sent), 5)
+
+    def test_quit_stops_the_loop(self):
+        h = self._menu_helper()
+        h._menu_action("quit")
+        self.assertTrue(h.loop.quit_called)
 
 
 if __name__ == "__main__":
