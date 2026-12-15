@@ -1,4 +1,4 @@
-menu "Edge KM switch (ESP32)"
+menu "Twindesk (ESP32)"
 
     choice KM_TARGET
         prompt "Target hardware"

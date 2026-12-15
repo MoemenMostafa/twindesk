@@ -58,9 +58,12 @@ static void add_candidate(const uint8_t bda[6], uint8_t transport, uint8_t addr_
 // Only on chips with Classic Bluetooth (ESP32). The ESP32-C3 build is BLE only.
 #if CONFIG_BT_CLASSIC_ENABLED
 
+static int s_bt_seen; // Classic devices answering the current inquiry (any class), for the log
+
 static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param) {
     switch (event) {
     case ESP_BT_GAP_DISC_RES_EVT: {
+        s_bt_seen++;
         uint32_t cod = 0;
         int rssi = RSSI_UNKNOWN;
         bool have_cod = false;
@@ -77,6 +80,9 @@ static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
             ESP_LOGI(TAG, "BT peripheral " ESP_BD_ADDR_STR " cod 0x%06" PRIx32 " rssi %d",
                      ESP_BD_ADDR_HEX(param->disc_res.bda), cod, rssi);
             add_candidate(param->disc_res.bda, ESP_HID_TRANSPORT_BT, 0, rssi);
+        } else {
+            ESP_LOGI(TAG, "BT other " ESP_BD_ADDR_STR " cod 0x%06" PRIx32 "%s rssi %d (not a keyboard/mouse)",
+                     ESP_BD_ADDR_HEX(param->disc_res.bda), cod, have_cod ? "" : " (none)", rssi);
         }
         break;
     }
@@ -136,7 +142,12 @@ static bool ble_is_hid(esp_ble_gap_cb_param_t *p) {
     return false;
 }
 
+// Rev D (esp32-revd) also runs a BLE HID peripheral on this stack and needs the same GAP events.
+// The default does nothing; esp32-revd overrides it.
+__attribute__((weak)) void bt_gap_ble_hook(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {}
+
 static void ble_gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *param) {
+    bt_gap_ble_hook(event, param);
     switch (event) {
     case ESP_GAP_BLE_SCAN_PARAM_SET_COMPLETE_EVT:
         xSemaphoreGive(s_ble_done);
@@ -146,7 +157,13 @@ static void ble_gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *par
         break;
     case ESP_GAP_BLE_SCAN_RESULT_EVT:
         if (param->scan_rst.search_evt == ESP_GAP_SEARCH_INQ_RES_EVT) {
-            if (ble_is_hid(param)) {
+            uint8_t nlen = 0;
+            uint8_t *name = esp_ble_resolve_adv_data(param->scan_rst.ble_adv, ESP_BLE_AD_TYPE_NAME_CMPL, &nlen);
+            if (!name) name = esp_ble_resolve_adv_data(param->scan_rst.ble_adv, ESP_BLE_AD_TYPE_NAME_SHORT, &nlen);
+            // Never pair our own PC side (rev D's ESP32-C3 advertises "Twindesk PC 1" / "Twindesk PC 2" as a HID
+            // keyboard; seen: a BLE-only scan picked it while a PC was away).
+            bool own = name && nlen >= 8 && memcmp(name, "Twindesk", 8) == 0;
+            if (ble_is_hid(param) && !own) {
                 ESP_LOGI(TAG, "BLE HID " ESP_BD_ADDR_STR " type %d rssi %d", ESP_BD_ADDR_HEX(param->scan_rst.bda),
                          param->scan_rst.ble_addr_type, param->scan_rst.rssi);
                 add_candidate(param->scan_rst.bda, ESP_HID_TRANSPORT_BLE, param->scan_rst.ble_addr_type,
@@ -200,10 +217,9 @@ esp_err_t bt_gap_init(void) {
     ESP_RETURN_ON_ERROR(esp_bluedroid_init(), TAG, "bluedroid init");
     ESP_RETURN_ON_ERROR(esp_bluedroid_enable(), TAG, "bluedroid enable");
 
-    // VERIFY: esp_bt_dev_set_device_name() is deprecated from v5.2 (esp_bt_gap_set_device_name /
-    // esp_ble_gap_set_device_name); deprecated only warns.
 #if CONFIG_BT_CLASSIC_ENABLED
-    esp_bt_dev_set_device_name("Edge KM Switch");
+    esp_bt_gap_set_device_name("Twindesk");
+    esp_ble_gap_set_device_name("Twindesk");
 
     // Classic: Just Works SSP, legacy PIN 0000, connectable (bonded keyboards reconnect to us) but
     // not discoverable.
@@ -216,7 +232,7 @@ esp_err_t bt_gap_init(void) {
     esp_bt_gap_set_pin(ESP_BT_PIN_TYPE_VARIABLE, 0, pin); // variable: we answer ESP_BT_GAP_PIN_REQ_EVT
     ESP_RETURN_ON_ERROR(esp_bt_gap_set_scan_mode(ESP_BT_CONNECTABLE, ESP_BT_NON_DISCOVERABLE), TAG, "scan mode");
 #else
-    esp_ble_gap_set_device_name("Edge KM Switch");
+    esp_ble_gap_set_device_name("Twindesk");
 #endif
 
     // BLE: bonding with Secure Connections, no IO (Just Works), distribute enc + id keys.
@@ -236,6 +252,11 @@ esp_err_t bt_gap_init(void) {
 
 // ---------------------------------------------------------------- scan
 
+// Set before a pairing scan to take only a BLE device (a dual-mode mouse's LE side reports more
+// evenly than its Classic side). Cleared after one scan.
+volatile bool bt_gap_ble_only;
+volatile bool bt_gap_classic_only;  // the same for Classic (a dual-mode mouse on its BT 3.0 channel)
+
 bool bt_gap_scan_best(uint32_t seconds, bt_scan_skip_fn skip, bt_scan_result_t *best) {
     portENTER_CRITICAL(&s_cand_mux);
     s_ncand = 0;
@@ -253,13 +274,17 @@ bool bt_gap_scan_best(uint32_t seconds, bt_scan_skip_fn skip, bt_scan_result_t *
     if (inq_len < 1) inq_len = 1;
     if (inq_len > 0x30) inq_len = 0x30;
     s_bt_discovering = true;
-    if (esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, inq_len, 0) == ESP_OK) {
+    s_bt_seen = 0;
+    esp_err_t inq_err = esp_bt_gap_start_discovery(ESP_BT_INQ_MODE_GENERAL_INQUIRY, inq_len, 0);
+    if (inq_err != ESP_OK) ESP_LOGW(TAG, "classic inquiry did not start: %s", esp_err_to_name(inq_err));
+    if (inq_err == ESP_OK) {
         if (xSemaphoreTake(s_bt_done, pdMS_TO_TICKS(bt_s * 1000 + 3000)) != pdTRUE) {
             esp_bt_gap_cancel_discovery();
             xSemaphoreTake(s_bt_done, pdMS_TO_TICKS(1000));
         }
     }
     s_bt_discovering = false;
+    ESP_LOGI(TAG, "classic inquiry: %d device(s) answered", s_bt_seen);
 #else
     uint32_t ble_s = seconds; // BLE only: the whole scan time goes to BLE
 #endif
@@ -286,12 +311,17 @@ bool bt_gap_scan_best(uint32_t seconds, bt_scan_skip_fn skip, bt_scan_result_t *
     portEXIT_CRITICAL(&s_cand_mux);
     for (int i = 0; i < n; i++) {
         if (skip && skip(cand[i].bda)) continue;
+        if (bt_gap_ble_only && cand[i].transport != ESP_HID_TRANSPORT_BLE) continue;
+        if (bt_gap_classic_only && cand[i].transport != ESP_HID_TRANSPORT_BT) continue;
         if (!found || cand[i].rssi > best->rssi) {
             *best = cand[i];
             found = true;
         }
     }
-    ESP_LOGI(TAG, "scan: %d candidates, %s", n, found ? "picked one" : "none usable");
+    ESP_LOGI(TAG, "scan: %d candidates, %s%s", n, found ? "picked one" : "none usable",
+             bt_gap_ble_only ? " (BLE only)" : bt_gap_classic_only ? " (Classic only)" : "");
+    bt_gap_ble_only = false;
+    bt_gap_classic_only = false;
     return found;
 }
 

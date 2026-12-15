@@ -1,4 +1,4 @@
-// Edge KM Switch — RP2040-A
+// Twindesk — RP2040-A
 //
 //   core 1: PIO-USB host (USB-A ports), ESP32 link, km_core switching logic, link to RP2040-B
 //   core 0: native USB device to PC 1, ESP32 flashing bridge (CDC)
@@ -24,6 +24,18 @@
 //   BOOT      on-board button: tap = switch PC, hold 2 s = pair, hold 8 s = forget all
 //   GP28/GP29 ESP32 EN / IO0 (only for a DevKitC; the C3-Zero has no EN pin and flashes over its own USB)
 //   GP2/GP3   USB-A VBUS enable / fault (no power switch on the breadboard: leave unconnected)
+//
+// PCB rev B (KM_BOARD=revb): RP2040-Zero modules on a hand-reflow carrier. Zero pin map for the
+// ESP32 and the USB-A ports, rev A's buttons and LEDs, and a resettable fuse instead of the USB-A
+// power switch (no VBUS enable / fault pins).
+//   GP0/GP1   UART0 TX/RX  <-> ESP32 UART0      GP4/GP5   UART1 TX/RX <-> isolator <-> RP2040-B
+//   GP2       PAIR button (to GND)              GP3       PC switch button (to GND)
+//   GP6/GP7   LED PC 1 / LED PC 2 (active high)
+//   GP14/GP15 J5 D+/D- (via 22R + USBLC6)       GP26/GP27 J4 D+/D- (either port takes any device)
+//   GP28/GP29 ESP32 EN / IO0
+//
+// PCB rev C (KM_BOARD=revc): rev A's bare RP2040 and pin map, minus GP26/GP27. The USB-A ports
+// are fed from PC 1's USB through a resettable fuse, so there is no VBUS enable / fault pin.
 
 #include <string.h>
 
@@ -58,6 +70,15 @@
 #define PIN_ESP_IO0   29
 #define PIN_VBUS_EN   2
 #define PIN_VBUS_FLT  3
+#elif KM_BOARD_REVB
+#define PIN_BTN_PAIR  2
+#define PIN_BTN_PC    3
+#define PIN_LED_PC1   6
+#define PIN_LED_PC2   7
+#define PIN_USBA1_DP  14
+#define PIN_USBA2_DP  26
+#define PIN_ESP_EN    28
+#define PIN_ESP_IO0   29
 #else
 #define PIN_BTN_PAIR  2
 #define PIN_BTN_PC    3
@@ -67,8 +88,10 @@
 #define PIN_USBA2_DP  18
 #define PIN_ESP_EN    20
 #define PIN_ESP_IO0   21
+#if !KM_BOARD_REVC
 #define PIN_VBUS_EN   26
 #define PIN_VBUS_FLT  27
+#endif
 #endif
 
 #define UART_ESP uart0
@@ -505,6 +528,7 @@ static void led_task(uint32_t now) {
     leds_show(on1, on2);
 }
 
+#ifdef PIN_VBUS_EN
 static void vbus_task(void) {
     // AP2553-style switch: the flag goes low on overcurrent; the switch limits current itself,
     // we just cut power for a moment so a shorted dongle retries instead of staying hot.
@@ -516,6 +540,7 @@ static void vbus_task(void) {
         gpio_put(PIN_VBUS_EN, 1);
     }
 }
+#endif
 
 /* ---------------------------------------------------------------- core 1 main */
 
@@ -559,7 +584,9 @@ static void core1_main(void) {
 
         buttons_task(now);
         led_task(now);
+#ifdef PIN_VBUS_EN
         vbus_task();
+#endif
     }
 }
 
@@ -590,8 +617,10 @@ int main(void) {
 #endif
     gpio_out(PIN_ESP_EN, 1);
     gpio_out(PIN_ESP_IO0, 1);
+#ifdef PIN_VBUS_EN
     gpio_out(PIN_VBUS_EN, 1);
     gpio_in_pullup(PIN_VBUS_FLT);
+#endif
 #if !KM_BOARD_ZERO
     gpio_in_pullup(PIN_BTN_PAIR);
     gpio_in_pullup(PIN_BTN_PC);

@@ -1,4 +1,4 @@
-# ESP32 Bluetooth firmware (Edge KM Switch)
+# ESP32 Bluetooth firmware (Twindesk)
 
 ESP32-WROOM-32E acting as a Bluetooth HID **host** for keyboards and mice, Classic and BLE.
 It parses their reports with the shared `../common/hid_parser.c` and sends normalized events to
@@ -41,7 +41,7 @@ idf.py -B build-bb -D SDKCONFIG=sdkconfig.breadboard \
 idf.py -B build-bb -D SDKCONFIG=sdkconfig.breadboard -p /dev/ttyUSB0 flash monitor
 ```
 
-Selecting "ESP32 DevKitC breadboard" under *Edge KM switch (ESP32) → Target hardware* in
+Selecting "ESP32 DevKitC breadboard" under *Twindesk (ESP32) → Target hardware* in
 `idf.py menuconfig` also works, but then set *Component config → ESP System Settings → Channel for
 console output* back to UART0 and raise the log levels yourself; the overlay file does that for you.
 sdkconfig.defaults only apply to options not already in an existing `sdkconfig`, so delete the
@@ -103,8 +103,8 @@ Hold the C3's BOOT button (GPIO9) while plugging it in if flashing doesn't start
 
 ## Not verified on hardware
 
-ESP-IDF was not available when this was written; the code has not been compiled. Lines marked
-`// VERIFY:` name the API details to check on the first build. Kconfig names in sdkconfig.defaults
+Compiles without warnings on ESP-IDF v5.5.6 for `esp32` and `esp32c3`, but has not run on hardware.
+Lines marked `// VERIFY:` name the API behaviour to check on the first run. Kconfig names in sdkconfig.defaults
 that are worth checking against your IDF version: `CONFIG_BT_HID_ENABLED`/`CONFIG_BT_HID_HOST_ENABLED`,
 `CONFIG_BT_BLE_42_FEATURES_SUPPORTED`, `CONFIG_BT_BLE_ESTAB_LINK_CONN_TOUT`, `CONFIG_BT_ACL_CONNECTIONS`.
 Unknown names in sdkconfig.defaults only produce a warning.

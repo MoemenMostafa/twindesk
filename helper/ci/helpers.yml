@@ -1,0 +1,73 @@
+# Builds the Twindesk helpers and publishes them as one release (copied to edge-km-setup as
+# .github/workflows/helpers.yml). Push a tag helper-vX.Y.Z to release; a push to any branch (or a run
+# by hand) only tests and builds. One release for all helpers: each installer downloads from
+# releases/latest.
+name: Helpers
+
+on:
+  push:
+    branches: ['**']
+    tags: ['helper-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test and build
+        working-directory: helper/mac
+        run: |
+          case "$GITHUB_REF_NAME" in
+            helper-v*) version="${GITHUB_REF_NAME#helper-v}" ;;
+            *) version="0.0.0" ;;
+          esac
+          swiftc --version
+          bash ./build.sh "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Twindesk-mac
+          path: helper/mac/build/Twindesk-mac.zip
+
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test and stamp the version
+        run: |
+          case "$GITHUB_REF_NAME" in
+            helper-v*) version="${GITHUB_REF_NAME#helper-v}" ;;
+            *) version="0.0.0" ;;
+          esac
+          python3 -I -m unittest discover -s helper/linux -v
+          mkdir -p build
+          sed "s/^VERSION = \"dev\"  # set by the release build$/VERSION = \"$version\"  # set by the release build/" \
+            helper/linux/twindesk_helper.py > build/twindesk-helper
+          test "$(python3 -I build/twindesk-helper --version)" = "$version"
+          sh -n install.sh
+          echo "Built build/twindesk-helper (Twindesk $version)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: twindesk-helper
+          path: build/twindesk-helper
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/helper-v')
+    needs: [mac, linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/Twindesk-mac.zip dist/twindesk-helper --latest \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Twindesk helpers ${GITHUB_REF_NAME#helper-v}" \
+            --notes "Install on a Mac or Linux PC: curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh"

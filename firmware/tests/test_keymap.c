@@ -1,0 +1,78 @@
+// Host checks for esp32-revd/main/keymap.c: what the switch can type into a PC, as a US or German
+// keyboard, on a PC or a Mac.
+#include <stdio.h>
+#include <string.h>
+
+#include "keymap.h"
+
+static int fails;
+#define CHECK(c) do { if (!(c)) { fails++; printf("FAIL line %d: %s\n", __LINE__, #c); } } while (0)
+
+static int typeable(uint8_t layout, bool mac, const char *s) {
+    uint8_t m, k;
+    for (; *s; s++)
+        if (!keymap(layout, mac, *s, &m, &k)) { printf("  layout %d%s: can't type '%c'\n", layout, mac ? " mac" : "", *s); return 0; }
+    return 1;
+}
+
+static int is(uint8_t layout, bool mac, char c, uint8_t mods, uint8_t code) {
+    uint8_t m = 0xFF, k = 0xFF;
+    return keymap(layout, mac, c, &m, &k) && m == mods && k == code;
+}
+
+// everything the switch types (km_glue.c setup_task)
+static const char *TYPED[] = {
+    "curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh",
+    "irm https://moemenmostafa.github.io/edge-km-setup/install.ps1 | iex",
+    "https://moemenmostafa.github.io/edge-km-setup/?pc=2&os=mac&other=left",
+    "Terminal", "powershell", "msedge ", "google-chrome ",
+};
+
+int main(void) {
+    for (unsigned i = 0; i < sizeof(TYPED) / sizeof(TYPED[0]); i++) {
+        CHECK(typeable(KEYMAP_US, false, TYPED[i]));
+        CHECK(typeable(KEYMAP_US, true, TYPED[i]));
+        CHECK(typeable(KEYMAP_DE, false, TYPED[i]));
+        CHECK(typeable(KEYMAP_DE, true, TYPED[i]));
+    }
+    // US, PC and Mac alike
+    for (int mac = 0; mac < 2; mac++) {
+        CHECK(is(KEYMAP_US, mac, '|', KEYMAP_SHIFT, 0x31));
+        CHECK(is(KEYMAP_US, mac, ':', KEYMAP_SHIFT, 0x33));
+        CHECK(is(KEYMAP_US, mac, '/', 0, 0x38));
+        CHECK(is(KEYMAP_US, mac, '-', 0, 0x2D));
+        CHECK(is(KEYMAP_US, mac, 'A', KEYMAP_SHIFT, 0x04));
+        CHECK(is(KEYMAP_US, mac, 'a', 0, 0x04));
+        CHECK(is(KEYMAP_US, mac, 'y', 0, 0x1C));
+        CHECK(is(KEYMAP_US, mac, 'z', 0, 0x1D));
+        CHECK(is(KEYMAP_US, mac, '0', 0, 0x27));
+        CHECK(is(KEYMAP_US, mac, '&', KEYMAP_SHIFT, 0x24));
+        CHECK(is(KEYMAP_US, mac, ' ', 0, 0x2C));
+    }
+    // German (QWERTZ): the keys move
+    for (int mac = 0; mac < 2; mac++) {
+        CHECK(is(KEYMAP_DE, mac, '/', KEYMAP_SHIFT, 0x24));
+        CHECK(is(KEYMAP_DE, mac, ':', KEYMAP_SHIFT, 0x37));
+        CHECK(is(KEYMAP_DE, mac, '.', 0, 0x37));
+        CHECK(is(KEYMAP_DE, mac, '-', 0, 0x38));
+        CHECK(is(KEYMAP_DE, mac, '_', KEYMAP_SHIFT, 0x38));
+        CHECK(is(KEYMAP_DE, mac, '?', KEYMAP_SHIFT, 0x2D));
+        CHECK(is(KEYMAP_DE, mac, '=', KEYMAP_SHIFT, 0x27));
+        CHECK(is(KEYMAP_DE, mac, '&', KEYMAP_SHIFT, 0x23));
+        CHECK(is(KEYMAP_DE, mac, 'y', 0, 0x1D));
+        CHECK(is(KEYMAP_DE, mac, 'z', 0, 0x1C));
+        CHECK(is(KEYMAP_DE, mac, 'Y', KEYMAP_SHIFT, 0x1D));
+        CHECK(is(KEYMAP_DE, mac, 'Z', KEYMAP_SHIFT, 0x1C));
+        CHECK(is(KEYMAP_DE, mac, 'a', 0, 0x04));
+        CHECK(is(KEYMAP_DE, mac, '1', 0, 0x1E));
+    }
+    CHECK(is(KEYMAP_DE, false, '|', KEYMAP_ALTGR, 0x64));  // AltGr + the key left of Y
+    CHECK(is(KEYMAP_DE, true, '|', KEYMAP_OPT, 0x24));     // Option + 7 on a German Mac
+    // a layout the switch doesn't know types as US
+    CHECK(is(7, false, '/', 0, 0x38));
+    uint8_t m, k;
+    CHECK(!keymap(KEYMAP_US, false, '\n', &m, &k));
+    CHECK(!keymap(KEYMAP_DE, false, '\n', &m, &k));
+    printf(fails ? "%d FAILED\n" : "all keymap checks passed\n", fails);
+    return fails != 0;
+}

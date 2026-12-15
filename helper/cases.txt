@@ -1,0 +1,15 @@
+# What a helper sends the switch: one case per line, shared by the Mac (Swift), Linux (Python) and
+# Windows (C#) tests so the helpers can't drift apart. Lines starting with # are comments.
+# name | os | screens x,y,w,h;... | side | version | speed | layout | expected lines joined by ;
+# An empty field means none.
+mac one screen | mac | 0,0,1512,982 | | | | | os mac;screen 1512x982;pointer abs
+mac two screens, all fields | mac | 0,0,1512,982;1512,0,1920,1080 | | 0.2.0 | 2.5 | us | helper 0.2.0;os mac;speed 2.5;screen 3432x1080;pointer rel;layout us
+mac default speed | mac | 0,0,1440,900 | right | 0.2.0 | 0.6875 | de | helper 0.2.0;os mac;speed 0.6875;screen 1440x900;pointer abs;other right;layout de
+mac no screens | mac | | | | | | os mac
+linux one screen | linux | 0,0,1920,1080 | | | 0 | | os linux;speed 0;screen 1920x1080
+linux negative origin | linux | -1920,0,1920,1080;0,0,2560,1440 | left | | | de | os linux;screen 4480x1440;other left;layout de
+linux fractional scale | linux | 0,0,1706.67,960 | | dev | -0.25 | us | helper dev;os linux;speed -0.25;screen 1707x960;layout us
+linux no screens | linux | | | | | | os linux
+linux bad side ignored | linux | 0,0,800,600 | up | | | | os linux;screen 800x600
+win stacked | win | 0,0,1920,1080;0,1080,1920,1080 | right | 0.2.0 | 1 | us | helper 0.2.0;os win;speed 1;screen 1920x2160;other right;layout us
+half pixel rounds up | linux | 0,0,1000.5,600 | | | | | os linux;screen 1001x600

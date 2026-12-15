@@ -1,11 +1,11 @@
-// Edge KM Switch rev A — netlist used to generate the EasyEDA Pro schematic.
+// Twindesk rev A — netlist used to generate the EasyEDA Pro schematic.
 // Every pin listed here gets a short wire and a net label; unlisted pins are marked No-Connect.
 // Pin numbers are the JLCPCB/LCSC library symbol numbers.
 
 const LCSC = {
   ESP32: 'C701341', RP2040: 'C2040', FLASH: 'C2843335', XTAL: 'C9002', ISO: 'C471590',
   LDO_A: 'C51118', LDO_B: 'C5446', PSW: 'C212302', ESD: 'C7519', SS34: 'C8678',
-  USBC: 'C165948', USBA: 'C46407', SW: 'C318884', SW_TALL: 'C49274335', LED_G: 'C72043', LED_B: 'C72041',
+  USBC: 'C165948', USBA: 'C46407', SW: 'C318884', SW_TALL: 'C49274335', LED_G: 'C12624', LED_B: 'C2288',
   C100N: 'C307331', C1U: 'C52923', C10U: 'C19702', C22U: 'C45783', C15P: 'C1548',
   R27: 'C25100', R1K: 'C11702', R5K1: 'C25905', R10K: 'C25744', R330: 'C25104', R20K: 'C25765',
 };

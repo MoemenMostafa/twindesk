@@ -186,6 +186,32 @@ static void test_core(void) {
     CHECK(o.keys[0] == 0);
     km_core_kbd(0x02, 0, none, 4100);
 
+    // Right Ctrl + S opens the setup page, and S is not typed
+    uint8_t ks[6] = {0x16};
+    km_core_kbd(0x02, 0x10, none, 4200);
+    km_core_kbd(0x02, 0x10, ks, 4250);
+    CHECK(o.act == KM_ACT_SETUP);
+    CHECK(o.keys[0] == 0);
+    km_core_kbd(0x02, 0, none, 4300);
+
+    // Right Ctrl + Shift (either) + S: the same, first setting that PC's keyboard to German
+    o.act = 0;
+    km_core_kbd(0x02, 0x10 | 0x02, none, 4400);
+    km_core_kbd(0x02, 0x10 | 0x02, ks, 4450);
+    CHECK(o.act == KM_ACT_SETUP_DE);
+    CHECK(o.keys[0] == 0);
+    km_core_kbd(0x02, 0, none, 4500);
+    o.act = 0;
+    km_core_kbd(0x02, 0x10 | 0x20, none, 4600);
+    km_core_kbd(0x02, 0x10 | 0x20, ks, 4650);
+    CHECK(o.act == KM_ACT_SETUP_DE);
+    km_core_kbd(0x02, 0, none, 4700);
+    // S alone, or with Shift alone, is just typing
+    o.act = 0;
+    km_core_kbd(0x02, 0x02, ks, 4800);
+    CHECK(o.act == 0);
+    km_core_kbd(0x02, 0, none, 4900);
+
     // game mode sends relative movement and never switches
     km_core_set_game(true);
     int before = o.rel;
@@ -201,10 +227,76 @@ static void test_core(void) {
     CHECK(km_core_active() == KM_PC1);
 }
 
+/* ---------------- side learned from the first push ---------------- */
+static int learned_calls;
+static int8_t learned_side;
+static void o_learned(int8_t side) { learned_calls++; learned_side = side; }
+
+static void test_side_learning(void) {
+    km_layout_t lay = KM_LAYOUT_DEFAULT;
+    lay.accel = 0; lay.speed = 1; lay.push_px = 20;
+    lay.pc2_side = 0;  // a fresh switch: nobody said where PC 2 is
+    km_out_t out = {.send_kbd = o_kbd, .send_abs = o_abs, .send_rel = o_rel, .on_switch = o_sw,
+                    .on_action = o_act, .on_side_learned = o_learned};
+    km_core_init(&lay, &out);
+    memset(&o, 0, sizeof o);
+    learned_calls = 0;
+    float x, y;
+
+    // dragging past the left edge (button held): no switch, nothing learned
+    km_core_mouse(0x81, 0x01, -1300, 0, 0, 0);
+    km_core_mouse(0x81, 0x01, -30, 0, 0, 0);
+    CHECK(km_core_active() == KM_PC1);
+    CHECK(learned_calls == 0);
+
+    // PC 1 pushed past its left edge: PC 2 is to the left, learned once
+    km_core_mouse(0x81, 0, -30, 0, 0, 0);
+    CHECK(km_core_active() == KM_PC2);
+    CHECK(learned_calls == 1 && learned_side == -1);
+    km_core_cursor(&x, &y);
+    CHECK(x == lay.w[KM_PC2] - 1);             // entered PC 2 at its right edge, facing PC 1
+
+    // PC 2's left edge now leads nowhere
+    km_core_mouse(0x81, 0, -3000, 0, 0, 0);
+    km_core_mouse(0x81, 0, -30, 0, 0, 0);
+    CHECK(km_core_active() == KM_PC2);
+    // its right edge goes back to PC 1, entering at PC 1's left edge
+    km_core_mouse(0x81, 0, 3000, 0, 0, 0);
+    CHECK(km_core_active() == KM_PC1);
+    km_core_cursor(&x, &y);
+    CHECK(x == 0);
+    CHECK(learned_calls == 1);
+
+    // and PC 1's right edge leads nowhere now
+    km_core_mouse(0x81, 0, 3000, 0, 0, 0);
+    km_core_mouse(0x81, 0, 30, 0, 0, 0);
+    CHECK(km_core_active() == KM_PC1);
+
+    // unknown again, starting on PC 2: its right edge crossed means PC 1 is right of PC 2
+    km_core_set_side(0);
+    km_core_switch(KM_PC2);
+    km_core_mouse(0x81, 0, 3000, 0, 0, 0);
+    km_core_mouse(0x81, 0, 30, 0, 0, 0);
+    CHECK(km_core_active() == KM_PC1);
+    CHECK(learned_calls == 2 && learned_side == -1);
+
+    // overshoot that flips from one edge to the other does not add up
+    km_core_set_side(0);
+    km_core_switch(KM_PC1);
+    km_core_cursor(&x, &y);
+    km_core_mouse(0x81, 0, (int16_t)(2559 - x), 0, 0, 0);
+    km_core_mouse(0x81, 0, 15, 0, 0, 0);       // 15 past the right edge
+    km_core_mouse(0x81, 0, -2559, 0, 0, 0);
+    km_core_mouse(0x81, 0, -10, 0, 0, 0);      // 10 past the left: 15 + 10 would be enough
+    CHECK(km_core_active() == KM_PC1);
+    CHECK(learned_calls == 2);
+}
+
 int main(void) {
     test_proto();
     test_parser();
     test_core();
+    test_side_learning();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

@@ -1,4 +1,4 @@
-// Edge KM Switch — ESP32 Bluetooth HID host.
+// Twindesk — ESP32 Bluetooth HID host.
 // Pairs Bluetooth keyboards/mice (Classic + BLE), parses their reports with the shared hid_parser and
 // sends normalized events to RP2040-A over the km_proto UART link. All switching logic lives on RP2040-A.
 #include "bt_gap.h"

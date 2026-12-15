@@ -1,0 +1,96 @@
+{
+  "name": "Twindesk D-DIY",
+  "owner_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "creator_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "created_at": "2026-12-13 02:03:54",
+  "updated_at": "2026-12-13 02:03:54",
+  "modifier_uuid": "0819f05c4eef4c71ace90d822a990e87",
+  "content": "Two-PC keyboard/mouse switch, rev D DIY kit carrier (ESP32-DevKitC V4 + ESP32-C3-Zero on female headers, through-hole)",
+  "archive": false,
+  "cbb_project": 0,
+  "thumb": "",
+  "ticket": 1,
+  "g_ticket": 1,
+  "boards": [],
+  "block_symbol_attrs_groups": {},
+  "default_sheet": "8edc7c82e6ded96c",
+  "branch_uuid": "",
+  "pcb_count": 0,
+  "format": "folder",
+  "profile": {
+    "boards": {
+      "4bc82f5568353c8c": {
+        "uuid": "4bc82f5568353c8c",
+        "title": "Board1",
+        "zIndex": 1
+      }
+    },
+    "schematics": {
+      "db010d7d7b7a881b": {
+        "uuid": "db010d7d7b7a881b",
+        "name": "Schematic1",
+        "board": "4bc82f5568353c8c",
+        "source": "",
+        "version": "1797175028983",
+        "updateTime": 1797175028983
+      }
+    },
+    "sheets": {
+      "df0fc260b3e1632e": {
+        "uuid": "df0fc260b3e1632e",
+        "title": "Carrier",
+        "schematic_uuid": "db010d7d7b7a881b",
+        "zIndex": 1,
+        "source": "",
+        "version": "1797175028983",
+        "updateTime": 1797175028983
+      }
+    },
+    "pcbs": {
+      "7bec4aa39d24da7e": {
+        "uuid": "7bec4aa39d24da7e",
+        "title": "PCB1",
+        "board": "4bc82f5568353c8c",
+        "parent_uuid": "",
+        "source": "",
+        "version": "1797175903633",
+        "updateTime": 1797175903633
+      }
+    },
+    "panels": {
+      "af678e9110afdb19": {
+        "uuid": "af678e9110afdb19",
+        "title": "Panel1",
+        "zIndex": null
+      }
+    },
+    "blockSymbols": {},
+    "owner": {
+      "uuid": "0819f05c4eef4c71ace90d822a990e87"
+    },
+    "simSchematics": {},
+    "simulations": {}
+  },
+  "config": {
+    "defaultSheet": "8edc7c82e6ded96c",
+    "settings": {
+      "UNIVERSAL": {
+        "dataType": "UNIVERSAL",
+        "data": {
+          "allowLibRename": true,
+          "defaultNetName": true,
+          "wireMultipleNet": true,
+          "netFlagCrossLayerConnection": true,
+          "netLabelCrossPageConnection": true,
+          "busGenerateNetClass": true,
+          "relevanceDisplayRow": "SINGLE",
+          "relevanceBelongSchPage": "NAME",
+          "relevanceLocation": "ZONE",
+          "multipartCrossLayer": true,
+          "nonElectronicAddIntoBom": false,
+          "nonElectronicUpdatePcb": false
+        }
+      }
+    }
+  }
+}

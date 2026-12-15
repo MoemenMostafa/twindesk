@@ -1,43 +1,109 @@
-# Edge KM Switch
+# Twindesk
 
-A two-PC keyboard and mouse switch. Bluetooth and USB keyboards/mice connect to the box; moving
-the mouse past the edge of one screen hands input to the other PC.
+**One Bluetooth keyboard and mouse for two computers.** Move the mouse past the edge of one screen
+and it carries on onto the other computer, with the keyboard following. Nothing to install on the PCs,
+no cables to them, and it works with Windows, macOS and Linux.
 
-![Routed PCB](docs/pcb-routed.png)
+Twindesk is open source and open hardware: firmware, PC helper apps, board and case are all in this
+repository. Rev D, the current revision, is a DIY kit built from two off-the-shelf ESP32 dev boards on
+a small through-hole carrier.
 
-| Part | Job |
-|---|---|
-| ESP32-WROOM-32E | Bluetooth HID host (Classic + BLE) |
-| RP2040-A | USB device to PC 1, two PIO-USB USB-A host ports, edge-switching logic |
-| RP2040-B | USB device to PC 2, galvanically isolated behind a π122U31 |
+<p>
+  <img src="docs/revd-diy/shell-top.png" alt="Rev D case from above: TWINDESK, PC 1 and PC 2 marks over their LED slits, the round button cap" width="49%">
+  <img src="docs/revd-diy/pcb.png" alt="Rev D carrier PCB in EasyEDA, top and bottom copper" width="49%">
+</p>
 
-Board: 96 × 58 mm, 2 layers, JLCPCB, designed in EasyEDA Pro. Housed in a screwless 3D-printed
-snap-fit shell.
+## What it does
 
-## Layout
+- **Edge switching.** Push the pointer off the shared edge of PC 1's screen and it appears on PC 2's,
+  and back. The keyboard goes to whichever PC has the pointer.
+- **Feels native.** Each PC still accelerates the mouse the way its OS does; the switch models that
+  curve to know where the pointer is, so the hand-over happens at the real screen edge.
+- **Both PCs stay connected.** The switch holds a Bluetooth LE link to each PC at the same time, so
+  switching is instant, with no reconnecting.
+- **Your own keyboard and mouse.** Bluetooth Classic and Bluetooth LE keyboards and mice pair to the
+  switch, not to the PCs.
+- **Any desk.** PC 1 left or right of PC 2, any screen sizes, any OS mix. Set up once from the
+  [setup page](setup/), or let the small helper app for macOS or Linux report the screen and OS.
+- **One cable.** A single USB-C cable powers the box; the same cable updates both chips.
 
-| Folder | What's in it |
-|---|---|
-| `firmware/` | ESP32, RP2040-A and RP2040-B firmware, shared protocol/parser, host tests. See `firmware/README.md` |
-| `hardware/easyeda/` | EasyEDA Pro project (folder format `.eprj3`): 3-sheet schematic and the routed PCB. Open `Edge KM Switch A.eprj3` in EasyEDA Pro |
-| `schematic/` | Scripts that generated the schematic and placement (`netlist.js` is the source of truth for parts and nets), plus check screenshots |
-| `docs/edge-km-switch.html` | Design page: block diagram, board drawing, breadboard wiring, shell drawings and 3D view |
+**Limits:** Bluetooth keyboards don't work in a PC's BIOS, boot menu or disk-unlock screen, each PC
+needs Bluetooth LE, and Bluetooth adds a few milliseconds compared with a USB cable.
+
+## How it works
+
+```mermaid
+flowchart LR
+  KB[Bluetooth keyboard] -- Classic / LE --> E
+  MS[Bluetooth mouse] -- Classic / LE --> E
+  subgraph Twindesk rev D
+    E["ESP32-DevKitC V4<br/>keyboard and mouse host,<br/>edge switching"] -- UART --> C["ESP32-C3-Zero<br/>Bluetooth LE keyboard + mouse"]
+  end
+  C -- "Bluetooth LE: Twindesk PC 1" --> P1[PC 1]
+  C -- "Bluetooth LE: Twindesk PC 2" --> P2[PC 2]
+  USB[USB-C power] --> C
+```
+
+The ESP32 can't keep four Bluetooth links (keyboard, mouse, two PCs) steady on its own, so the work is
+split: the ESP32 talks to your keyboard and mouse and decides which PC gets the input; the ESP32-C3
+holds the links to both PCs. The design page [`docs/twindesk.html`](docs/twindesk.html) has the full
+picture, with a 3D view of the board and case (download it and open it in a browser).
+
+## Get one
+
+| | Route | Start here |
+|---|---|---|
+| 🔧 | **Build the kit:** solder a handful of through-hole parts on the carrier, plug in an ESP32-DevKitC V4 and an ESP32-C3-Zero, flash both | [Build guide](docs/guide/build-guide.md) |
+| 🖥️ | **Use it:** pair the keyboard, mouse and both PCs, set up your desk | [User guide](docs/guide/user-guide.md) |
+| 🏭 | **Make your own boards:** Gerbers and order notes for JLCPCB | [`hardware/jlcpcb-revd-diy/`](hardware/jlcpcb-revd-diy/ORDER_NOTES.md) |
 
 ## Status
 
-| | Item |
+| | Rev D |
 |---|---|
-| ✅ | Schematic: 97 parts, netlist verified against `schematic/expected.json` |
-| ✅ | PCB placed and routed, DRC 0 errors, GND / GND_B pours |
-| ✅ | Shared firmware code: host tests pass (`make -C firmware/tests`) |
-| ⚠️ | ESP32 / RP2040 programs not compiled yet |
-| ⚠️ | Gerbers, BOM and pick-and-place not exported yet |
-| ✅ | U7 is an AP2112K-3.3 (600 mA, 250 mV dropout) for headroom on a sagging USB port |
-| ⚠️ | Shell snap bead (0.4 mm) needs a test print |
-| ⚠️ | Breadboard build (two RP2040-Zero, one ESP32-C3-Zero, BLE only) written but not compiled or tried |
+| ✅ | Firmware runs on the bench: Bluetooth keyboard and mouse, Mac and Linux PCs connected at once, edge switching, chatter filter, helpers for macOS and Linux |
+| ✅ | Flashing both chips through the one USB-C cable |
+| ⚠️ | Carrier PCB: routed and checked, **not ordered yet**. Two bench findings go into the next board: R3 becomes 330 Ω, and D3 becomes an LM66100 ideal diode |
+| ⚠️ | Case: drawn, dimensions pending a caliper check on real dev boards |
+| ⏳ | Windows: pairs as a standard Bluetooth keyboard and mouse; not yet tested in daily use |
 
-## Notes for ordering
+## Repository
 
-- Two VBUS pads on the USB-C connectors have vias in the pad: choose epoxy-filled and capped vias,
-  or accept a small risk of solder wicking.
-- The USB data pairs are routed single-ended. Fine for USB full speed (12 Mbit/s).
+| Folder | What's in it |
+|---|---|
+| [`firmware/esp32-revd/`](firmware/esp32-revd/) | Rev D, ESP32: keyboard and mouse host, edge switching (`km_core`), console |
+| [`firmware/c3-revd/`](firmware/c3-revd/) | Rev D, ESP32-C3: Bluetooth LE keyboard + mouse to both PCs, console bridge for flashing |
+| [`firmware/flash/`](firmware/flash/) | Browser flasher page and firmware manifests |
+| [`firmware/tests/`](firmware/tests/) | Host tests for the shared logic (`make -C firmware/tests run`) |
+| [`helper/`](helper/) | Twindesk helper apps for macOS (menu bar) and Linux (top bar) |
+| [`setup/`](setup/) | Setup page: tell the switch about your desk from any browser |
+| [`schematic/revd-diy/`](schematic/revd-diy/) | Rev D netlist and placement scripts, the source of truth for the carrier |
+| [`hardware/easyeda-revd-diy/`](hardware/easyeda-revd-diy/), [`hardware/jlcpcb-revd-diy/`](hardware/jlcpcb-revd-diy/) | Rev D EasyEDA Pro project, Gerbers and order notes |
+| [`hardware/revd-diy-kit/`](hardware/revd-diy-kit/) | Kit packing list |
+| [`hardware/shell/`](hardware/shell/) | Printable cases (STL) for revs B–D and the scripts that build them |
+| [`docs/`](docs/) | Guides, design page, bench notes, [design notes](docs/design-notes/) |
+
+## Earlier revisions
+
+Revs A–C connect to the PCs by USB cable instead of Bluetooth: two RP2040s act as USB keyboard + mouse,
+one per PC, behind a galvanic isolator, with an ESP32 as the Bluetooth host. They are kept for reference
+and for anyone who prefers wires.
+
+| Rev | Board | Files |
+|---|---|---|
+| A | 96 × 58 mm, 97 parts, machine assembly, USB-A host ports | `hardware/easyeda/`, `hardware/jlcpcb/`, `schematic/` |
+| B | Two RP2040-Zero modules on a hand-reflow carrier, 29 parts | `hardware/easyeda-revb/`, `hardware/jlcpcb-revb/`, `schematic/revb/` |
+| C | Bare RP2040s, PC 1 / PC 2 USB-C on the side edges, 88 parts, machine assembly | `hardware/easyeda-revc/`, `hardware/jlcpcb-revc/`, `schematic/revc/` |
+
+Their firmware lives in `firmware/esp32-bt/`, `firmware/rp2040-a/` and `firmware/rp2040-b/`; see
+[`firmware/README.md`](firmware/README.md). None of them has been built in quantity.
+
+## Contributing
+
+Bug reports, test results with your own keyboard, mouse and PCs, fixes and ideas are welcome: see
+[CONTRIBUTING.md](CONTRIBUTING.md). Security problems: [SECURITY.md](SECURITY.md).
+
+## License
+
+Firmware and apps: GPL-3.0. Board and case: CERN-OHL-S-2.0. Docs and pictures: CC BY-SA 4.0. Details in
+[LICENSE.md](LICENSE.md). The name "Twindesk" is not part of the licenses: see [TRADEMARK.md](TRADEMARK.md).

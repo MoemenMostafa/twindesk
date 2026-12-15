@@ -1,4 +1,4 @@
-# Edge KM Switch — ESP32-WROOM-32E, default target = custom PCB (KM_TARGET_BOARD).
+# Twindesk — ESP32-WROOM-32E, default target = custom PCB (KM_TARGET_BOARD).
 # For the DevKitC breadboard build add sdkconfig.defaults.breadboard (see README.md).
 
 CONFIG_IDF_TARGET="esp32"

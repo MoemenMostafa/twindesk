@@ -1,0 +1,31 @@
+diff --git a/components/bt/host/bluedroid/stack/l2cap/l2c_ble.c b/components/bt/host/bluedroid/stack/l2cap/l2c_ble.c
+index b10422a3..92b95cab 100644
+--- a/components/bt/host/bluedroid/stack/l2cap/l2c_ble.c
++++ b/components/bt/host/bluedroid/stack/l2cap/l2c_ble.c
+@@ -33,6 +33,16 @@
+ #include "device/controller.h"
+ #include "bta_dm_gap.h"
+ 
++/* Twindesk patch: lets the app refuse a peripheral's connection parameter request (return FALSE) or
++   change what is applied (edit the values; the peripheral is told its request was accepted).
++   Default: accept unchanged, as stock ESP-IDF does. */
++__attribute__((weak)) BOOLEAN l2cble_peer_conn_params_hook(BD_ADDR bda, UINT16 *min_int, UINT16 *max_int,
++                                                           UINT16 *latency, UINT16 *timeout)
++{
++    (void)bda; (void)min_int; (void)max_int; (void)latency; (void)timeout;
++    return TRUE;
++}
++
+ #if (BLE_INCLUDED == TRUE)
+ 
+ #if (BLE_50_FEATURE_SUPPORT == TRUE)
+@@ -867,7 +877,8 @@ void l2cble_process_sig_cmd (tL2C_LCB *p_lcb, UINT8 *p, UINT16 pkt_len)
+                        (max_interval * 1.25 * 2) replaced by ((max_interval * 5) >> 1).
+                     */
+                     ((timeout * 10) < ((1 + latency) *((max_interval * 5) >> 1))) ||
+-                    max_interval < min_interval) {
++                    max_interval < min_interval ||
++                    !l2cble_peer_conn_params_hook(p_lcb->remote_bd_addr, &min_interval, &max_interval, &latency, &timeout)) {
+                 l2cu_send_peer_ble_par_rsp (p_lcb, L2CAP_CFG_UNACCEPTABLE_PARAMS, id);
+ 
+                 L2CAP_TRACE_ERROR("slave connection parameters update failed, the parameters are out of range");

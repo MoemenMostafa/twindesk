@@ -1,0 +1,32 @@
+menu "Twindesk rev D"
+    config KM_PAIR_SCAN_SECONDS
+        int "Pairing scan length for keyboards and mice (s)"
+        default 10
+    config KM_BLE_RETRY_MS
+        int "Retry interval for absent BLE keyboards and mice (ms)"
+        default 1000 if KM_PCS_VIA_C3
+        default 5000
+        help
+            A waking BLE mouse is often refused a few times (0x3e) before it gets in; each try is short,
+            so with the PC links on the C3 retry after 1 s. On one chip the tries starved the PC links.
+    config KM_PCS_VIA_C3
+        bool "PCs via an ESP32-C3 on UART2 (two-chip rev D)"
+        default y
+        help
+            Off: this ESP32 is also the BLE keyboard/mouse to the PCs (hogp.c), sharing its radio with the
+            keyboard and mouse links; tested 2026-12-11 and a 4th link could not join. On: firmware/c3-revd
+            on an ESP32-C3 holds the PC links, and reports go to it over UART2 (pclink.c).
+    config KM_STATUS_LEDS
+        bool "Status LEDs for PC 1 and PC 2"
+        default y
+        help
+            The active PC's LED is lit while that PC is connected; both blink together at 2 Hz while pairing.
+    config KM_LED_PC1_GPIO
+        int "GPIO of the PC 1 LED"
+        depends on KM_STATUS_LEDS
+        default 25
+    config KM_LED_PC2_GPIO
+        int "GPIO of the PC 2 LED"
+        depends on KM_STATUS_LEDS
+        default 26
+endmenu

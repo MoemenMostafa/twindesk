@@ -1,0 +1,16 @@
+{
+  "name": "Twindesk rev D: ESP32-C3",
+  "version": "6e27b9d",
+  "new_install_prompt_erase": true,
+  "builds": [
+    {
+      "chipFamily": "ESP32-C3",
+      "parts": [
+        {
+          "path": "twindesk-c3.bin",
+          "offset": 0
+        }
+      ]
+    }
+  ]
+}

@@ -6,7 +6,14 @@
 #include "tusb.h"
 
 #ifndef KM_USB_PRODUCT
-#define KM_USB_PRODUCT "Edge KM Switch"
+// CMake can't pass a string with parentheses as a define, so the PC number comes in on its own.
+#ifdef KM_USB_PC
+#define KM_STR_(x) #x
+#define KM_STR(x) KM_STR_(x)
+#define KM_USB_PRODUCT "Twindesk (PC " KM_STR(KM_USB_PC) ")"
+#else
+#define KM_USB_PRODUCT "Twindesk"
+#endif
 #endif
 
 // pid.codes test VID/PID: fine for your own devices. Request your own PID before distributing.
@@ -86,7 +93,7 @@ uint8_t const *tud_hid_descriptor_report_cb(uint8_t instance) {
 
 static char serial[2 * PICO_UNIQUE_BOARD_ID_SIZE_BYTES + 1];
 static char const *strings[] = {
-    NULL, "Edge KM", KM_USB_PRODUCT, serial, "Keyboard", "Mouse", "ESP32 flashing port",
+    NULL, "Twindesk", KM_USB_PRODUCT, serial, "Keyboard", "Mouse", "ESP32 flashing port",
 };
 
 static uint16_t desc_str[33];
