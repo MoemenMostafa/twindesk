@@ -2,13 +2,14 @@ CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined
 SRC = test_main.c ../common/km_proto.c ../common/hid_parser.c ../rp2040-a/src/km_core.c
 INC = -I../common -I../rp2040-a/src
 
-run: test_km test_curves test_track test_led test_bridge test_keymap
+run: test_km test_curves test_track test_led test_bridge test_keymap test_debounce
 	./test_km
 	./test_curves
 	./test_track
 	./test_led
 	./test_bridge
 	./test_keymap
+	./test_debounce
 
 test_curves: test_curves.c ../esp32-revd/main/ptr_curves.c ../esp32-revd/main/ptr_curves.h
 	$(CC) $(CFLAGS) -I../esp32-revd/main -o $@ test_curves.c ../esp32-revd/main/ptr_curves.c -lm
@@ -25,10 +26,13 @@ test_bridge: test_bridge.c ../c3-revd/main/bridge_esc.c ../c3-revd/main/bridge_e
 test_keymap: test_keymap.c ../esp32-revd/main/keymap.c ../esp32-revd/main/keymap.h
 	$(CC) $(CFLAGS) -I../esp32-revd/main -o $@ test_keymap.c ../esp32-revd/main/keymap.c
 
+test_debounce: test_debounce.c ../esp32-revd/main/kbd_debounce.c ../esp32-revd/main/kbd_debounce.h
+	$(CC) $(CFLAGS) -I../esp32-revd/main -o $@ test_debounce.c ../esp32-revd/main/kbd_debounce.c
+
 test_km: $(SRC) ../common/*.h ../rp2040-a/src/km_core.h
 	$(CC) $(CFLAGS) $(INC) -o $@ $(SRC) -lm
 
 clean:
-	rm -f test_km test_curves test_track test_led test_bridge test_keymap
+	rm -f test_km test_curves test_track test_led test_bridge test_keymap test_debounce test_debounce
 
 .PHONY: run clean

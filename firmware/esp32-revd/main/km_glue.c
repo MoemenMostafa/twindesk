@@ -20,6 +20,7 @@
 #if CONFIG_KM_PCS_VIA_C3
 #include "setup_dev.h"
 #endif
+#include "kbd_debounce.h"
 #include "km_core.h"
 #include "ptr_curves.h"
 #include "nvs.h"
@@ -27,6 +28,7 @@
 #include "link.h"
 
 static const char *TAG = "glue";
+static kbd_debounce_t s_debounce[8];  // per keyboard source (src & 7); all-zero = initialised
 
 static SemaphoreHandle_t s_km;   // km_core is not thread-safe: BT host events, console, button, LEDs
 static volatile uint8_t s_bt_state, s_bt_count;
@@ -633,7 +635,19 @@ void link_send(uint8_t type, const void *payload, uint8_t len) {
     xSemaphoreTake(s_km, portMAX_DELAY);
     switch (type) {
     case KM_T_KBD:
-        if (len >= 8) km_core_kbd(p[0], p[1], &p[2], now);
+        if (len >= 8) {
+            // One chatter filter per keyboard (bench 2026-12-15: a keyboard typed "thee", its e
+            // reporting up and down again within 17 ms).
+            kbd_debounce_t *db = &s_debounce[p[0] & 7];
+            uint8_t keys[6];
+            memcpy(keys, &p[2], 6);
+            uint32_t before = db->dropped;
+            kbd_debounce(db, keys, now);
+            if (db->dropped != before)
+                ESP_LOGI(TAG, "keyboard chatter: a key's repeat press within %d ms ignored (%lu so far)",
+                         KBD_CHATTER_MS, (unsigned long)db->dropped);
+            km_core_kbd(p[0], p[1], keys, now);
+        }
         break;
     case KM_T_MOUSE:
         if (len >= 8) {
@@ -648,7 +662,10 @@ void link_send(uint8_t type, const void *payload, uint8_t len) {
         if (len >= 3) km_core_consumer(p[0], km_get16u(&p[1]));
         break;
     case KM_T_SRC_GONE:
-        if (len >= 1) km_core_src_gone(p[0]);
+        if (len >= 1) {
+            km_core_src_gone(p[0]);
+            kbd_debounce_init(&s_debounce[p[0] & 7]);
+        }
         break;
     default:
         break;
