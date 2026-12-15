@@ -8,9 +8,19 @@ Twindesk is open source and open hardware: firmware, PC helper apps, board and c
 repository. Rev D, the current revision, is a DIY kit built from two off-the-shelf ESP32 dev boards on
 a small through-hole carrier.
 
-<p>
-  <img src="docs/revd-diy/shell-top.png" alt="Rev D case from above: TWINDESK, PC 1 and PC 2 marks over their LED slits, the round button cap" width="49%">
-  <img src="docs/revd-diy/pcb.png" alt="Rev D carrier PCB in EasyEDA, top and bottom copper" width="49%">
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/revd-diy/turntable-dark.webp">
+    <img src="docs/revd-diy/turntable-light.webp" alt="Rev D turning slowly, pulled apart: the printed cover with TWINDESK and the PC 1 and PC 2 marks on top, the green carrier board with the ESP32-DevKitC and the blue ESP32-C3-Zero plugged in, and the printed base below" width="800">
+  </picture>
+</p>
+
+<p align="center">
+  <b>Turn it yourself:</b> <a href="docs/revd-diy/assembly.stl">board and case in 3D</a> ·
+  printable case: <a href="hardware/shell/Twindesk_RevD_DIY_base.stl">base</a>,
+  <a href="hardware/shell/Twindesk_RevD_DIY_cover.stl">cover</a>,
+  <a href="hardware/shell/Twindesk_RevD_DIY_button.stl">button</a>
+  (GitHub opens them in its 3D viewer)
 </p>
 
 ## What it does
