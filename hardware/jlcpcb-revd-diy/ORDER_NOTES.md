@@ -2,7 +2,7 @@
 
 **Status: DRAFT — not ordered.** Before ordering (bench 2026-12-15, `docs/revd-diy/bench-wires.md`):
 - R3 changes from 1 kOhm to **330 Ohm** (C61290, as R1/R2) and its silkscreen value from "1k" to "330"; regenerate the PCB and these Gerbers.
-- The C3 board stays the **Waveshare ESP32-C3-Zero** (owner's decision 2026-12-15; the bench used a C3 SuperMini, which does not fit this footprint). Caliper check on a real C3-Zero still pending.
+- The C3 board stays the **Waveshare ESP32-C3-Zero** (owner's decision 2026-12-15; the bench used a C3 SuperMini, which does not fit this footprint). Caliper check on a real C3-Zero still pending. Source (owner, 2026-12-15): TinyTronics NL, https://www.tinytronics.nl/nl/development-boards/microcontroller-boards/met-wi-fi/waveshare-esp32-c3-zero (Berrybase's "Waveshare ESP32-C3 Mini" WS-25452 is the same board but out of stock).
 - Step 6 passed. The 3V3 rail check showed a diode in the 5V path starves the DevKit's 3.3 V regulator (1N4007: 2.88 V; 1N5822 estimated ~3.29 V, marginal). **D3 changes from the 1N5822 (C2476) to a TI LM66100DCKR ideal diode (C2869734, SC-70-6)**, which makes this a **PCBA order**: JLCPCB solders that one part; everything else stays through-hole for the buyer.
 
 Before ordering, the owner measures both dev boards with calipers (header pitch, row spacing, pin-1
