@@ -13,13 +13,20 @@
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_log.h"
+#include "esp_system.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
 #define BR_UART     UART_NUM_1
-#define BR_TX_PIN   5   // -> ESP32 GPIO3 (U0RXD), through ~1 kOhm
+#define BR_TX_PIN   5   // -> ESP32 GPIO3 (U0RXD), through 330 Ohm (the DevKit's CP2102N holds this line high; 1 kOhm loses)
 #define BR_RX_PIN   6   // <- ESP32 GPIO1 (U0TXD), through ~1 kOhm
 #define BR_BAUD     115200
+// The IDF USB-serial-JTAG driver drops received bytes once its RX ring is full (the ISR ignores the
+// xRingbufferSendFromISR result), and USB delivers far faster than UART1 at 115200 drains. esptool
+// waits for each command's reply, so the ring only has to hold one command: its largest is a stub
+// flash block of 16 KB (0x4000) plus SLIP escaping and header. 20 KB holds it with margin.
+// Bench 2026-12-15: with the default 256 bytes the stub upload failed with a checksum error.
+#define BR_USB_RX_BUF (20 * 1024)
 #define PIN_ESP_EN  3   // open-drain -> ESP32 EN
 #define PIN_ESP_IO0 4   // open-drain -> ESP32 GPIO0 (shares the button)
 
@@ -121,6 +128,7 @@ void esp_bridge_start(void) {
     ESP_ERROR_CHECK(gpio_config(&od));
 
     usb_serial_jtag_driver_config_t uc = USB_SERIAL_JTAG_DRIVER_CONFIG_DEFAULT();
+    uc.rx_buffer_size = BR_USB_RX_BUF;
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&uc));
     usb_serial_jtag_vfs_use_driver();  // printf/logs share the driver with the bridge
 
@@ -138,6 +146,7 @@ void esp_bridge_start(void) {
 
     xTaskCreate(usb_to_uart, "br_in", 4096, NULL, 5, NULL);
     xTaskCreate(uart_to_usb, "br_out", 3072, NULL, 5, NULL);
-    ESP_LOGI(TAG, "ESP32 console on UART1 TX=%d RX=%d @ %d; EN GPIO%d, IO0 GPIO%d", BR_TX_PIN, BR_RX_PIN,
-             BR_BAUD, PIN_ESP_EN, PIN_ESP_IO0);
+    ESP_LOGI(TAG, "ESP32 console on UART1 TX=%d RX=%d @ %d; EN GPIO%d, IO0 GPIO%d; USB RX buffer %d B, free heap %lu",
+             BR_TX_PIN, BR_RX_PIN, BR_BAUD, PIN_ESP_EN, PIN_ESP_IO0, BR_USB_RX_BUF,
+             (unsigned long)esp_get_free_heap_size());
 }
