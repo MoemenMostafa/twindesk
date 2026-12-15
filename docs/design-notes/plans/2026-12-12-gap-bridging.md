@@ -8,7 +8,7 @@
 
 **Tech Stack:** C11, ESP-IDF 5.5.6 (ESP32-C3 build `firmware/c3-revd`, one-chip build `firmware/esp32-revd`), host tests with `make run` in `firmware/tests`.
 
-**Spec:** `docs/superpowers/specs/2026-12-12-gap-bridging-design.md`
+**Spec:** `docs/design-notes/specs/2026-12-12-gap-bridging-design.md`
 
 ## Global Constraints
 

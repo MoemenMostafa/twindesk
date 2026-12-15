@@ -8,7 +8,7 @@
 
 **Tech Stack:** ESP-IDF v5.5.6 (patched, see `firmware/patches`), C host tests (`firmware/tests`, cc + ASan), EasyEDA Pro through the easyeda MCP (`eda.*` scripts), Node + manifold-3d, esptool `merge_bin`, ESP Web Tools manifest.
 
-**Spec:** `docs/superpowers/specs/2026-12-13-revd-diy-kit-design.md`
+**Spec:** `docs/design-notes/specs/2026-12-13-revd-diy-kit-design.md`
 
 ## Global Constraints
 

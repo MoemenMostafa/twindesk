@@ -8,7 +8,7 @@
 
 **Tech Stack:** C (ESP-IDF 5.5, FreeRTOS), host tests with `cc` + ASan/UBSan (`firmware/tests`), Swift (helper, compiled in CI).
 
-**Spec:** `docs/superpowers/specs/2026-12-13-mac-typed-install-design.md`
+**Spec:** `docs/design-notes/specs/2026-12-13-mac-typed-install-design.md`
 
 ## Global Constraints
 

@@ -8,7 +8,7 @@
 
 **Tech Stack:** C (ESP-IDF 5.5.6, Bluedroid), host tests with `make run` in `firmware/tests`.
 
-**Spec:** `docs/superpowers/specs/2026-12-12-plug-and-play-design.md`
+**Spec:** `docs/design-notes/specs/2026-12-12-plug-and-play-design.md`
 
 ## Global Constraints
 

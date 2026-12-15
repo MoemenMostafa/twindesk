@@ -8,7 +8,7 @@
 
 **Tech Stack:** Python 3 + PyGObject (Gio, GLib, Gdk 4/3); Swift 5 (`swiftc`, CI on macOS); ESP-IDF 5.5 C; host tests with `make -C firmware/tests run`; GitHub Actions in `MoemenMostafa/edge-km-setup`.
 
-**Spec:** `docs/superpowers/specs/2026-12-14-pc-helpers-design.md`
+**Spec:** `docs/design-notes/specs/2026-12-14-pc-helpers-design.md`
 
 ## Global Constraints
 

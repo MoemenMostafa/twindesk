@@ -8,7 +8,7 @@
 
 **Tech Stack:** Swift 5 language mode, AppKit, CoreBluetooth, ServiceManagement (`SMAppService`), bash, GitHub Actions (`macos-latest`).
 
-**Spec:** `docs/superpowers/specs/2026-12-12-mac-helper-design.md`
+**Spec:** `docs/design-notes/specs/2026-12-12-mac-helper-design.md`
 
 ## Global Constraints
 

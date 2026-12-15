@@ -1,6 +1,8 @@
 # Firmware license check (rev D DIY kit)
 
-Decision: the firmware under `firmware/` is GPL-3.0 (`firmware/LICENSE`, the unmodified FSF text from `/usr/share/common-licenses/GPL-3`). No per-file headers yet. The board and case files stay private.
+Decision: the firmware under `firmware/` is GPL-3.0 (`firmware/LICENSE`, the unmodified FSF text from `/usr/share/common-licenses/GPL-3`). No per-file headers yet.
+
+**Update 2026-12-15:** the whole project is published as open source: board and case under CERN-OHL-S-2.0, docs under CC BY-SA 4.0, helpers and setup page under GPL-3.0. See `LICENSE.md` at the repository root; this file keeps the firmware check below.
 
 ## Method
 

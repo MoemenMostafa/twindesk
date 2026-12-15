@@ -1,5 +1,5 @@
 // Twindesk rev B shell: base + cover as printable STLs.
-// Same design as the 3D view on docs/edge-km-switch.html (rev B: PC ports lifted 1 mm, PC 2 at x = 79, no power port).
+// Same design as the 3D view on docs/twindesk.html (rev B: PC ports lifted 1 mm, PC 2 at x = 79, no power port).
 // Coordinates in mm: X = board x - 48, Y = board y - 29 (back edge, USB-C side, is +Y), Z up from the base's bottom face.
 // Run:  node build_shell.mjs   (needs `npm install manifold-3d`; set MANIFOLD to its folder if it isn't next to this file)
 import fs from 'fs';
