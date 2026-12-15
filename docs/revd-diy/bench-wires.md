@@ -1,6 +1,6 @@
 # Rev D DIY kit: bench proof of the four extra wires
 
-Status: schematic review done (Step 7 part); bench steps 4-6 pending the owner's batched bench session.
+Status: Steps 4-5 pass 2026-12-15 (R3 must be 330 Ohm; flashing through the C3 works after the bridge RX-buffer fix). Step 6 pass; 3V3 rail 3.33 V, pass. Bench complete.
 
 ## Wiring under test
 
@@ -49,18 +49,21 @@ Reasoning:
 With the diode link, VDD33 is live whenever the C3 is powered, so the CP2102N has its supply and is **not** back-powered through the UART resistors. Without a 5V link the DevKit 3V3 would float and the C3's TX would feed the CP2102N/ESP32 clamp diodes (about (3.3 - 0.6) V / 1 kOhm = 2-3 mA), which is exactly why the 5V link is required. With the DevKit's micro-USB also plugged, CP2102N TXD (push-pull) and C3 GPIO5 (push-pull) fight on GPIO3, limited by the series resistor to at most 3.3 mA. Nothing should get hot (Step 6 checks it).
 
 ### Resistor value
-**Keep 1 kOhm** in both UART0 lines. The schematics give no reason to change it: the CP2102N side is 0 Ohm to the GPIO pins, so 1 kOhm alone limits contention to about 3 mA, and it is low enough for 115200 baud edges. Final confirmation after the bench steps.
+**Superseded by the bench (2026-12-15): R3 (C3 TX -> ESP32 U0RXD) must be 330 Ohm; R4 stays 1 kOhm.** See "Resistor value" under Bench results. The original reasoning follows.
+
+Original plan: **keep 1 kOhm** in both UART0 lines. The schematics give no reason to change it: the CP2102N side is 0 Ohm to the GPIO pins, so 1 kOhm alone limits contention to about 3 mA, and it is low enough for 115200 baud edges. Final confirmation after the bench steps.
 
 Caveat for the guide: GPIO3 (U0RXD) is driven by both the CP2102N and the C3 when both USB cables are in; the console is garbled until one is unplugged. The guide should tell buyers to use one cable.
 
-## Bench results (pending owner bench session)
+## Bench results (owner bench session, 2026-12-15)
 
 Batched with Tasks 2 and 3. Step 3 (owner): wire per the pin map with 1 kOhm in both UART0 lines and the diode link; flash the C3; unplug the DevKit micro-USB; power everything from the C3 USB-C.
 
 ### Step 4: console bridge
 On `/dev/ttyACM0`, type `s` and Enter. Expected: the ESP32 status block appears and the C3's own log lines still appear.
-- Result (pass/fail): pending owner bench session
-- Observed output: pending owner bench session
+Bench: AZ-Delivery ESP32 DevKitC (WROOM-32, ESP32-D0WD-V3) + **ESP32-C3 SuperMini** (2 x 8 pins; the kit's C3-Zero was not on hand, same GPIO numbers), on two breadboards so both DevKit header rows have free holes. DevKit powered only through the diode from the C3 USB-C. Command used: `m` (status) instead of `s`.
+- Result: **pass with R3 = 330 Ohm; fail with R3 = 1 kOhm** (4 tries, two resistors, re-seated twice: ESP32 output reached the C3, the ESP32 never answered).
+- Observed output: full `m` status block (PC 1 / PC 2 lines) through ttyACM0; C3 log lines interleaved as expected.
 
 ### Step 5: ROM loader over the bridge
 If Step 4 or Step 5 fails, stop and report: the board wiring depends on them.
@@ -71,18 +74,26 @@ If Step 4 or Step 5 fails, stop and report: the board wiring depends on them.
    Expected: esptool reports the ESP32 and its flash.
 4. Because of `--after no_reset` the ESP32 stays in the loader. Open the terminal and type `~run` and Enter to release GPIO0 and reset it into normal run; Step 4's `s` status should work again.
 5. Stack check: the C3 logs `br_in stack high-water mark: N bytes free` about 10 s after boot and again after each `~run`. Pass: N >= 512 in both (note the lowest).
-- Result (pass/fail): pending owner bench session
-- Observed output (chip type, MAC, `~run` recovery ok?): pending owner bench session
+- Result: **pass for the loader and small packets; fail for bulk writes (firmware, not wiring).**
+- `~boot`: `rst:0x1 (POWERON_RESET),boot:0x3 (DOWNLOAD_BOOT(UART0/UART1/SDIO_REI_REO_V2))`, `waiting for download` — EN and GPIO0 links work.
+- `esptool --no-stub flash_id`: ESP32-D0WD-V3 rev v3.0, MAC c0:49:ef:d0:26:68, flash d8/4016, 4 MB.
+- `esptool --no-stub read_flash`: 4 KB and 2 x 64 KB of the app region, all identical (about 2,000 small commands over R3 without an error).
+- Stub upload (`flash_id` without `--no-stub`): `Failed to write to target RAM (result was 0107: Checksum error)`. `--no-stub write_flash` of 64 KB to unused 0x300000: `The chip stopped responding`. Cause: the IDF usb_serial_jtag RX ISR (usb_serial_jtag.c, `xRingbufferSendFromISR` result ignored) drops bytes once the 256-byte RX ring is full, and esptool sends 1-16 KB blocks faster than UART1 at 115200 drains them. Fixed in esp_bridge.c (USB RX ring 256 B -> 20 KB, `BR_USB_RX_BUF`; uncommitted on branch claude/mac-helper-14d552, which is what the bench C3 runs) and re-tested 2026-12-15, **pass**: stub upload OK; stub `write_flash` of 64 KB to 0x300000 in 5.9 s, hash verified, read back identical; full-size end-to-end: read the ESP32's 1 MB app region (95.6 s) and wrote it back (54 s, hash verified); after `~run` the ESP32 booted the same app (7207f16-dirty) with pairings and both PCs. esptool must stay at `--baud 115200` (the bridge UART does not follow esptool's baud change).
+- `~run`: `boot:0x13 (SPI_FAST_FLASH_BOOT)`, pairings and both PCs back. Minor: the first `~run` right after an esptool session is sometimes ignored; a second one works.
+- Stack check: br_in high-water mark 2128-2136 bytes free after each `~run` (pass, >= 512).
 
 ### Step 6: DevKit micro-USB also plugged in
 Plug in the DevKit's micro-USB as well and repeat Step 4. Record what happens (Review Focus 1) and feel the CP2102 for heat after 1 min.
-- Result (pass/fail; garbled console expected, nothing hot, both consoles recover after unplugging): pending owner bench session
-- Observed output / temperature: pending owner bench session
+- Result (2026-12-15, R3 = 330 Ohm): **pass, better than expected — no garbling.** ESP32 output appears clean on both /dev/ttyACM0 (C3) and /dev/ttyUSB0 (DevKit). Input: `m` typed on the C3 side is answered; `m` typed on the DevKit's own USB is **not** (the C3 through 330 Ohm wins RXD over the CP2102N).
+- Caveat: the bench DevKit is an AZ-Delivery clone. The pass/fail pair (330 Ohm wins, 1 kOhm loses, CP2102N loses to 330 Ohm even when USB-active) suggests its CP2102N reaches U0RXD through roughly 1-3 kOhm, not Espressif's 0 Ohm (R18). On a genuine Espressif DevKitC V4 the CP2102N may hold RXD harder; check one before telling buyers "any DevKitC V4".
+- Temperature: CP2102N cool after 1 min with both cables in (owner, 2026-12-15). Pass.
 
 ### 3V3 rail check (power decision)
 With only the C3's USB-C plugged in, measure the DevKit 3V3 pin during BLE activity. Pass: at least 3.20 V.
-- Measured V (min during BLE): pending owner bench session
-- Pass/fail: pending owner bench session
+- Measured V: **3.33 V** (owner's multimeter, 2026-12-15, DevKit powered from the C3's 5V; keyboard/mouse/PC links up). No brownout reset seen all day, including a full 1 MB flash through the bridge.
+- Pass/fail: **pass** (>= 3.20 V). Note: whether the bench 5V link had the diode fitted was not confirmed; the PCB keeps D3.
 
-### Resistor value kept
-Default 1 kOhm. Kept value: pending owner bench session
+### Resistor value
+- **R3 (C3 GPIO5 TX -> ESP32 U0RXD): 330 Ohm.** 1 kOhm fails: on the DevKitC the CP2102N TXD sits on U0RXD with 0 Ohm and stays powered from VDD33 even with the micro-USB unplugged, so it holds the line high; from the pass/fail pair its pull is roughly 1-3 kOhm. 330 Ohm passed every test. Contention when both USB cables are in: at most 3.3 V / 330 Ohm = 10 mA (Step 6 to confirm).
+- **R4 (ESP32 U0TXD -> C3 GPIO6 RX): 1 kOhm kept**, passed every test.
+- PCB follow-up: R3 to C61290 (330 Ohm, as R1/R2) and its silkscreen value "1k" -> "330" in place.pcb.js; regenerate with the C3-Zero caliper results.

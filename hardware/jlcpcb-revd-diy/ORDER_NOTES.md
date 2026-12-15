@@ -1,6 +1,9 @@
 # JLCPCB order notes, Twindesk rev D DIY carrier
 
-**Status: DRAFT — caliper check pending. Not ordered.**
+**Status: DRAFT — not ordered.** Before ordering (bench 2026-12-15, `docs/revd-diy/bench-wires.md`):
+- R3 changes from 1 kOhm to **330 Ohm** (C61290, as R1/R2) and its silkscreen value from "1k" to "330"; regenerate the PCB and these Gerbers.
+- The C3 board stays the **Waveshare ESP32-C3-Zero** (owner's decision 2026-12-15; the bench used a C3 SuperMini, which does not fit this footprint). Caliper check on a real C3-Zero still pending.
+- Step 6 (both USB cables) and the 3V3 rail check still pending.
 
 Before ordering, the owner measures both dev boards with calipers (header pitch, row spacing, pin-1
 offset; the C3-Zero row spacing of 15.24 mm is inferred, not dimensioned) and finishes the bench test of
