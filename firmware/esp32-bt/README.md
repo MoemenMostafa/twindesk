@@ -103,8 +103,8 @@ Hold the C3's BOOT button (GPIO9) while plugging it in if flashing doesn't start
 
 ## Not verified on hardware
 
-ESP-IDF was not available when this was written; the code has not been compiled. Lines marked
-`// VERIFY:` name the API details to check on the first build. Kconfig names in sdkconfig.defaults
+Compiles without warnings on ESP-IDF v5.5.6 for `esp32` and `esp32c3`, but has not run on hardware.
+Lines marked `// VERIFY:` name the API behaviour to check on the first run. Kconfig names in sdkconfig.defaults
 that are worth checking against your IDF version: `CONFIG_BT_HID_ENABLED`/`CONFIG_BT_HID_HOST_ENABLED`,
 `CONFIG_BT_BLE_42_FEATURES_SUPPORTED`, `CONFIG_BT_BLE_ESTAB_LINK_CONN_TOUT`, `CONFIG_BT_ACL_CONNECTIONS`.
 Unknown names in sdkconfig.defaults only produce a warning.

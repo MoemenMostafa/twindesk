@@ -217,10 +217,9 @@ esp_err_t bt_gap_init(void) {
     ESP_RETURN_ON_ERROR(esp_bluedroid_init(), TAG, "bluedroid init");
     ESP_RETURN_ON_ERROR(esp_bluedroid_enable(), TAG, "bluedroid enable");
 
-    // VERIFY: esp_bt_dev_set_device_name() is deprecated from v5.2 (esp_bt_gap_set_device_name /
-    // esp_ble_gap_set_device_name); deprecated only warns.
 #if CONFIG_BT_CLASSIC_ENABLED
-    esp_bt_dev_set_device_name("Twindesk");
+    esp_bt_gap_set_device_name("Twindesk");
+    esp_ble_gap_set_device_name("Twindesk");
 
     // Classic: Just Works SSP, legacy PIN 0000, connectable (bonded keyboards reconnect to us) but
     // not discoverable.

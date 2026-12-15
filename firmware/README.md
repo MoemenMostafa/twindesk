@@ -27,6 +27,23 @@ cmake -S rp2040-a -B build-a-zero -DKM_BOARD=zero && cmake --build build-a-zero
 cmake -S rp2040-b -B build-b-zero -DKM_BOARD=zero && cmake --build build-b-zero
 ```
 
+PCB rev B (RP2040-Zero modules on the hand-reflow board): `-DKM_BOARD=revb`. RP2040-A keeps
+rev A's buttons (GP2/GP3) and LEDs (GP6/GP7), uses the Zero pin map for the ESP32 (GP0/GP1,
+EN/IO0 on GP28/GP29) and the USB-A ports (GP14/15, GP26/27), and has no USB-A power-switch pins.
+
+```bash
+cmake -S rp2040-a -B build-a-revb -DKM_BOARD=revb && cmake --build build-a-revb
+cmake -S rp2040-b -B build-b-revb -DKM_BOARD=revb && cmake --build build-b-revb
+```
+
+PCB rev C (bare RP2040s, side USB-C): `-DKM_BOARD=revc`. Same pins as rev A, but RP2040-A has no
+VBUS enable / fault pins (the USB-A ports run from PC 1's USB through a resettable fuse).
+
+```bash
+cmake -S rp2040-a -B build-a-revc -DKM_BOARD=revc && cmake --build build-a-revc
+cmake -S rp2040-b -B build-b-revc -DKM_BOARD=revc && cmake --build build-b-revc
+```
+
 ## Pins
 
 | RP2040-A | Use | RP2040-B | Use |
@@ -58,7 +75,7 @@ button poll (every 20 ms). Check on the first build that USB-A devices don't dro
 
 ## Known unknowns
 
-- None of the three programs has been compiled yet: the ARM and ESP-IDF toolchains were not installed where this was written. Only the shared code is tested (`tests/`, 48 checks pass).
+- All programs compile without warnings (Pico SDK 2.3.1, Pico-PIO-USB 0.7.3, Arm GCC 15.2, ESP-IDF v5.5.6; RP2040 in the `pico`, `zero`, `revb` and `revc` builds, ESP32 for `esp32` and `esp32c3`). None has run on hardware yet. Shared code is tested on the host (`tests/`, 48 checks pass).
 - Second USB-A port: `KM_SECOND_ROOT_PORT` adds a second PIO-USB root port. If your TinyUSB version doesn't route it, set it to 0 and use a small hub on port 1 (`CFG_TUH_HUB` is on).
 - ESP32: the `// VERIFY:` comments in `esp32-bt/main/*.c` mark esp_hidh details to check on the first build.
 - Set your screen sizes in `KM_LAYOUT_DEFAULT` (`rp2040-a/src/km_core.c`).
