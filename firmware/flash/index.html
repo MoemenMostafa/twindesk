@@ -3,25 +3,44 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Twindesk rev D: first flash</title>
+<title>Twindesk rev D: flash and update</title>
 <script type="module" src="https://unpkg.com/esp-web-tools/dist/web/install-button.js?module"></script>
 <style>
   body { font-family: system-ui, sans-serif; max-width: 36rem; margin: 2rem auto; padding: 0 1rem; line-height: 1.5; }
   section { margin: 1.5rem 0; }
+  .warn { border-left: 4px solid #c60; padding: 0.25rem 0.75rem; background: #fff6ee; }
 </style>
 </head>
 <body>
-<h1>Twindesk rev D: first flash</h1>
-<p>Use Chrome or Edge, and serve this folder over http://localhost or https (for example <code>python3 -m http.server</code> in <code>firmware/flash</code>). Flash each board before it goes on the carrier, over its own USB cable.</p>
+<h1>Twindesk rev D: flash and update</h1>
+<p>Use Chrome or Edge, and serve this folder over http://localhost or https (for example <code>python3 -m http.server</code> in <code>firmware/flash</code>). Each board is flashed over its own USB cable.</p>
+
+<h2>Update (keeps pairings and settings)</h2>
+<p>For boards that already run Twindesk. Only the program is replaced: the PCs, keyboards and mice stay paired, and each PC keeps its setup.</p>
+<p class="warn">When the flasher asks <strong>"Erase device"</strong>, leave it <strong>unticked</strong>. Ticked, it wipes the pairings and settings.</p>
 
 <section>
-<h2>1. ESP32-C3-Zero</h2>
+<h3>ESP32-C3-Zero</h3>
+<esp-web-install-button manifest="manifest-c3-update.json"></esp-web-install-button>
+</section>
+
+<section>
+<h3>ESP32-DevKitC</h3>
+<p>Hold BOOT if it fails to connect.</p>
+<esp-web-install-button manifest="manifest-esp32-update.json"></esp-web-install-button>
+</section>
+
+<h2>First flash (wipes everything)</h2>
+<p>For new boards, or to start over. Tick <strong>"Erase device"</strong>. Afterwards both PCs must forget the switch and pair again, the keyboard and mouse must pair again, and each PC must be set up again.</p>
+
+<section>
+<h3>1. ESP32-C3-Zero</h3>
 <p>Plug the C3-Zero into your computer with USB-C, click Install, and pick its serial port.</p>
 <esp-web-install-button manifest="manifest-c3.json"></esp-web-install-button>
 </section>
 
 <section>
-<h2>2. ESP32-DevKitC</h2>
+<h3>2. ESP32-DevKitC</h3>
 <p>Plug the DevKitC into your computer with micro-USB, click Install, and pick its serial port (hold BOOT if it fails to connect).</p>
 <esp-web-install-button manifest="manifest-esp32.json"></esp-web-install-button>
 </section>

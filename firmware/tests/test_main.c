@@ -292,11 +292,62 @@ static void test_side_learning(void) {
     CHECK(learned_calls == 2);
 }
 
+/* ---------------- which PC is active while PCs come and go ---------------- */
+static void test_ready(void) {
+    km_layout_t lay = KM_LAYOUT_DEFAULT;
+    km_out_t out = {.send_kbd = o_kbd, .send_abs = o_abs, .send_rel = o_rel, .on_switch = o_sw, .on_action = o_act};
+
+    // power-up: no PC is connected yet, and the switch stays on the PC it starts on
+    km_core_init(&lay, &out);
+    memset(&o, 0, sizeof o);
+    km_core_begin(KM_PC1);
+    CHECK(km_core_active() == KM_PC1);
+    CHECK(o.sw == 0);
+    km_core_set_ready(KM_PC1, true);             // PC 1 connects: nothing to do
+    CHECK(km_core_active() == KM_PC1 && o.sw == 0);
+    km_core_set_ready(KM_PC2, true);             // PC 2 connects too: still PC 1
+    CHECK(km_core_active() == KM_PC1 && o.sw == 0);
+
+    // PC 2 connects first: the active PC (1) is not there, so the switch moves to PC 2
+    km_core_init(&lay, &out);
+    memset(&o, 0, sizeof o);
+    km_core_begin(KM_PC1);
+    km_core_set_ready(KM_PC2, true);
+    CHECK(km_core_active() == KM_PC2 && o.sw == 1);
+    km_core_set_ready(KM_PC1, true);             // PC 1 comes later: no jump back
+    CHECK(km_core_active() == KM_PC2 && o.sw == 1);
+
+    // the active PC goes: over to the other one; it comes back: stay
+    km_core_set_ready(KM_PC2, false);
+    CHECK(km_core_active() == KM_PC1 && o.sw == 2);
+    km_core_set_ready(KM_PC2, true);
+    CHECK(km_core_active() == KM_PC1 && o.sw == 2);
+
+    // both gone: stay where it was; the first one back takes over
+    km_core_set_ready(KM_PC1, false);
+    CHECK(km_core_active() == KM_PC2 && o.sw == 3);
+    km_core_set_ready(KM_PC2, false);
+    CHECK(km_core_active() == KM_PC2 && o.sw == 3);
+    km_core_set_ready(KM_PC1, true);
+    CHECK(km_core_active() == KM_PC1 && o.sw == 4);
+
+    // starting on PC 2 (the PC that was active before a restart)
+    km_core_init(&lay, &out);
+    memset(&o, 0, sizeof o);
+    km_core_begin(KM_PC2);
+    CHECK(km_core_active() == KM_PC2 && o.sw == 0);
+    km_core_set_ready(KM_PC2, true);
+    CHECK(km_core_active() == KM_PC2 && o.sw == 0);
+    km_core_switch(KM_PC1);                      // PC 1 not connected: no manual switch to it
+    CHECK(km_core_active() == KM_PC2);
+}
+
 int main(void) {
     test_proto();
     test_parser();
     test_core();
     test_side_learning();
+    test_ready();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
 }

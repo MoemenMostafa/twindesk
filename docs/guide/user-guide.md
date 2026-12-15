@@ -89,10 +89,20 @@ The cover has two light windows, marked PC 1 and PC 2.
 | On | Off | PC 1 has the keyboard and mouse, and PC 1 is connected. |
 | Off | On | PC 2 has the keyboard and mouse, and PC 2 is connected. |
 | Both blink together, about twice a second | | The switch is looking for a keyboard or mouse to pair (about 10 seconds). |
+| The light of the PC with the keyboard flickers fast for 3 seconds | | You pressed Right Ctrl + S, but the switch does not know that PC's system. It typed nothing. See [The quick way: Right Ctrl + S](#the-quick-way-right-ctrl--s). |
 | Off | Off | The PC that has the keyboard and mouse is not connected. Or the switch is still starting. Or the two boards inside are not talking to each other. See [Troubleshooting](#troubleshooting). |
 
 A new switch with no keyboard or mouse stored looks for one by itself every 30 seconds. So on the
 first power-up the lights blink for about 10 seconds, then go off, then blink again.
+
+### Which PC it starts on
+
+After power-up the keyboard and mouse go to PC 1. If PC 1 has not reconnected within about
+5 seconds and PC 2 has, they go to PC 2 instead. A PC that reconnects later does not take them back:
+switch with the edge, the button or a Right Ctrl double tap.
+
+If the switch restarts by itself while powered (for example after a crash), it comes back on the PC
+that had the keyboard.
 
 ## Pair your keyboard and mouse
 
@@ -125,6 +135,11 @@ pick on a PC decides whether that PC is PC 1 or PC 2. The order in which you pai
 
 - Each name is only visible while no PC is connected to it.
 - No code is needed. Pairing is automatic once you pick the name.
+- A name that has never had a PC accepts the first PC that pairs. Once a PC has paired on a name,
+  that name belongs to it. A different PC (or the same PC after it forgot the switch) can pair on it
+  only after you press **Right Ctrl + P** on the switch, or hold its button for 2 seconds. Pairing
+  then stays open for 2 minutes. This stops a stranger's computer from taking the name while your PC
+  is off.
 - The PC lists the switch as a keyboard.
 - The PC 1 light is green, the PC 2 light is blue.
 
@@ -167,7 +182,9 @@ Do this when a PC will not reconnect, or after a firmware update that asks for i
    - Windows: click the device's menu, then Remove device.
    - macOS: click the (i) next to the device, then Forget This Device.
    - Linux: open the device and choose Forget or Remove.
-3. Pair it again as above, with the same name (PC 1 or PC 2) as before.
+3. On the switch, press **Right Ctrl + P** (or hold the button for 2 seconds). This opens pairing
+   for 2 minutes.
+4. Pair it again as above, with the same name (PC 1 or PC 2) as before.
 
 A PC that was paired with an older firmware may still show the old name "Twindesk". After you forget
 it and pair again, it shows the new name.
@@ -210,6 +227,7 @@ The switch can set up a PC by itself. It types on that PC as if it were you.
 | macOS | Opens Spotlight, opens Terminal in a new window, and types the helper's install command. It does not press Enter. | Read the command, then press Enter. Allow Bluetooth when macOS asks. |
 | Linux | Presses Ctrl + Alt + T to open a terminal and types the helper's install command. It does not press Enter. | Read the command, then press Enter. |
 | Windows | Opens the setup page in Microsoft Edge. | Click **Set up** on the page. See [The setup page](#the-setup-page). |
+| Not known | Types nothing. The PC's light flickers for 3 seconds, and the console says what to do. | Open the setup page yourself and pick the system (see below). Or set it in the console, for example `o1 win`. Then press Right Ctrl + S again. |
 
 The install command is:
 
@@ -224,10 +242,10 @@ Good to know:
   terminal yourself and type the command.
 - The switch types in US or German layout only. With another layout, the command may come out wrong.
   Type it yourself then.
-- If the switch does not know the PC's system yet, it treats the PC as Linux. On a Windows PC that
-  means the command lands in whatever window is open, without Enter. Delete it, and use the setup page
-  instead (open it yourself, see below). Once the switch knows the PC runs Windows, Right Ctrl + S
-  opens the setup page directly.
+- The switch knows a PC's system when it detected it on the Bluetooth link (macOS and Linux), or
+  when you chose it on the setup page, in a helper or in the console. Windows detection is not yet
+  confirmed, so a Windows PC often shows as "not known" until you choose Windows once. The console
+  `m` shows what the switch knows for each PC.
 - Not on a Mac: Right Ctrl + S also makes a device called **Twindesk setup** visible for 3 minutes.
   The setup page connects to it.
 
@@ -375,7 +393,7 @@ All hotkeys use the **Right** Ctrl key. The left Ctrl key does nothing special.
 |---|---|
 | Right Ctrl, tapped twice quickly | Switch to the other PC. Tap it on its own, with no other key. |
 | Right Ctrl + G | Game mode on or off. |
-| Right Ctrl + P | Pair a keyboard or mouse. |
+| Right Ctrl + P | Pair a keyboard or mouse. Also lets a new PC pair on a PC name that is not connected, for 2 minutes. |
 | Right Ctrl + F12 | Forget all keyboards and mice. |
 | Right Ctrl + S | Set up the PC that has the keyboard. |
 | Right Ctrl + Shift + S | The same, and remember that this PC uses a German keyboard layout. |
@@ -391,7 +409,7 @@ Game mode and the Scroll Lock lock reset when the switch restarts.
 | Action | What it does |
 |---|---|
 | Short press | Switch to the other PC. |
-| Hold for 2 seconds | Pair a keyboard or mouse (the lights blink). |
+| Hold for 2 seconds | Pair a keyboard or mouse (the lights blink). Also lets a new PC pair, for 2 minutes. |
 
 Do not hold the button while you plug in the power.
 
@@ -404,8 +422,10 @@ in game mode, use the button or tap Right Ctrl twice.
 ### On a Mac
 
 When the switch knows a PC is a Mac, it swaps Alt and the Windows key for that PC. On a PC keyboard,
-the key next to the space bar then works as Cmd. If you use an Apple keyboard, this swap makes Cmd
-and Option change places. Turn the swap off for that PC with the console command `K1` or `K2`.
+the key next to the space bar then works as Cmd. An Apple keyboard is left as it is: the switch
+recognises it (by its maker's ID) and never swaps its keys, because Cmd is already next to its space
+bar. With a PC keyboard and an Apple keyboard on one Mac, each works as printed. To turn the swap off
+for all keyboards on that PC, use the console command `K1` or `K2`.
 
 ### Lock lights and media keys
 
@@ -450,13 +470,13 @@ If you did, type `~run` and press Enter, or unplug the switch and plug it in aga
 |---|---|
 | `?` or `h` | Show the list of commands. |
 | `s` | Status: which PCs are connected. |
-| `m` | Show each PC's settings, and whether a helper runs on it. |
+| `m` | Show each PC's settings, whether the switch knows its system, and whether a helper runs on it. |
 | `1` / `2` | Switch to PC 1 / PC 2. |
-| `P` | Pair a keyboard or mouse. |
+| `P` | Pair a keyboard or mouse, and let a new PC pair for 2 minutes (like Right Ctrl + P). |
 | `B` / `C` | Pair, but only a Bluetooth LE (`B`) or only a Classic (`C`) device. Useful for a mouse that does both. |
 | `F` | Forget all keyboards and mice. |
 | `X` then a number | Forget one keyboard or mouse slot. The log shows slot numbers when devices connect ("slot 0 open"). |
-| `p` | List the PCs the switch is paired with. |
+| `p` | List the PCs the switch is paired with (the C3-Zero's list; keyboards and mice are not in it). |
 | `d` then a number | Forget PC pairing number n from the `p` list. |
 | `f` | Forget both PCs. |
 | `o` then `n` and a system | System for that PC: `linux`, `mac`, `macp`, `win` or `simple`. Example: `o2 win`. |
@@ -477,16 +497,24 @@ If you did, type `~run` and press Enter, or unplug the switch and plug it in aga
 ## Updating the firmware
 
 The switch has two boards, each with its own firmware: the ESP32-DevKitC and the ESP32-C3-Zero.
-Each firmware file is a complete image. The full steps are in section 8 of the
+Each firmware comes as two files. The full steps are in section 8 of the
 [build guide](build-guide.md#8-flash-both-chips). Where buyers download new firmware files is to be
 confirmed.
 
+| File | Use it for | Pairings and settings |
+|---|---|---|
+| `twindesk-c3-app.bin`, `twindesk-esp32-app.bin` | **Updates.** Written at address `0x10000`. | Kept. |
+| `twindesk-c3.bin`, `twindesk-esp32.bin` | First flash, or to start over. Written at address `0x0`. | Wiped. |
+
 ### Before you update
 
-- Flashing a board replaces everything on it, including its pairings and settings:
-  - after flashing the **C3-Zero**, both PCs must forget the switch and pair again;
-  - after flashing the **ESP32-DevKitC**, your keyboard and mouse must be paired again, and each PC
-    must be set up again.
+- Update both boards to the same release. They talk to each other, and a new feature may need both.
+- Use the update files (`-app.bin`) at `0x10000`. The full images at `0x0` wipe everything:
+  - after a full flash of the **C3-Zero**, both PCs must forget the switch and pair again;
+  - after a full flash of the **ESP32-DevKitC**, your keyboard and mouse must be paired again, and
+    each PC must be set up again.
+- In the browser flasher, use the **Update** buttons, and leave **Erase device** unticked.
+- If a release says it needs a full flash, use the full images.
 - Some updates also change how the switch presents itself to the PCs. If the pointer scrolls instead
   of moving after an update, forget the switch on that PC and pair again. See
   [Troubleshooting](#troubleshooting).
@@ -502,11 +530,13 @@ confirmed.
 In short, the one-cable way works like this:
 
 1. Plug the switch's USB-C cable into your computer.
-2. Flash the C3-Zero directly over that cable with esptool.
+2. Flash the C3-Zero directly over that cable with esptool:
+   `esptool.py --chip esp32c3 --port PORT write_flash 0x10000 twindesk-c3-app.bin`.
 3. Open a serial terminal on the port, press Enter, type `~boot` and press Enter. The ESP32 goes into
    its update mode. Close the terminal.
 4. Flash the ESP32 through the C3-Zero with esptool, at 115200 baud and with
-   `--before no_reset --after no_reset`.
+   `--before no_reset --after no_reset`:
+   `esptool.py --chip esp32 --port PORT --baud 115200 --before no_reset --after no_reset write_flash 0x10000 twindesk-esp32-app.bin`.
 5. Open the terminal again, press Enter, type `~run` and press Enter. The ESP32 restarts. If nothing
    happens after 2 seconds, type `~run` and Enter again.
 
@@ -517,6 +547,11 @@ If the C3-Zero does not start its update mode, push a thin pin through the small
 cover. It presses the C3-Zero's BOOT button. Hold it while you plug in the cable, then let go.
 
 ### After you update
+
+With the update files, nothing: the PCs, keyboard and mouse reconnect by themselves, and each PC
+keeps its setup.
+
+After a full flash:
 
 1. On each PC: forget the Twindesk device and pair again (see [Pair each PC](#pair-each-pc)).
 2. Pair your keyboard and mouse again.
@@ -545,13 +580,16 @@ cover. It presses the C3-Zero's BOOT button. Hold it while you plug in the cable
 ### A PC does not see "Twindesk PC 1" or "Twindesk PC 2"
 
 - A name is hidden while a PC is connected to it. If the other PC uses PC 1, pick PC 2.
+- The PC sees the name, but pairing fails: that name already belongs to a PC. Press Right Ctrl + P
+  on the switch (or hold its button for 2 seconds), then pair within 2 minutes.
 - Check that the switch has power.
 - If the PC paired with the switch before, it may list it under an old name such as "Twindesk".
   Forget that entry and search again.
 
 ### A PC does not reconnect, or keeps dropping
 
-1. Forget the Twindesk device on the PC and pair again ([Forget and pair again](#forget-and-pair-again)).
+1. Forget the Twindesk device on the PC, press Right Ctrl + P on the switch, and pair again
+   ([Forget and pair again](#forget-and-pair-again)).
 2. If that fails, open the console. Type `p` to list the paired PCs, then `d` and the number of that
    PC. Pair again from the PC.
 3. On a Mac, after Bluetooth was turned off and on, click Connect in the Bluetooth settings.
@@ -565,7 +603,8 @@ problem.
 ### Nothing reaches any PC, and both lights are off
 
 - The switch may be set to a PC that is not connected. Press the button once, or tap Right Ctrl twice.
-- After power-up, wait a moment for both PCs to reconnect.
+- After power-up, wait a moment for both PCs to reconnect. The switch waits up to 5 seconds for PC 1,
+  then goes to PC 2 if only PC 2 is back.
 - If you held the button while plugging in, unplug and plug in again without touching it.
 - If it still does not work, open the console. If the log says "C3 link LOST", the two boards are not
   talking. Unplug the switch, check that both boards sit fully in their sockets, and try again.
@@ -581,7 +620,7 @@ over before you reach the edge.
 - If something else moved the pointer (a touchpad on that PC, an app), the estimate drifts. Push the
   pointer against the edge away from the other PC once. The estimate and the real pointer meet again
   there.
-- Very old firmware handed over early on fast flicks. Update the firmware, then pair each PC again.
+- Very old firmware handed over early on fast flicks. Update the firmware.
 
 ### The pointer needs a long push, or does not switch at all
 
@@ -613,6 +652,8 @@ The switch learned or was told the wrong side. Fix it in one of these ways:
 - If it typed a command into the wrong window, delete it. No Enter was pressed, so nothing ran.
 - If the switch thinks a Windows PC or a Mac is Linux, set the system. Use the setup page (Change
   details, then System), or the console: `o1 win`, `o2 mac` and so on.
+- If the PC's light flickered and nothing was typed, the switch does not know that PC's system. Set it
+  as above, then press Right Ctrl + S again.
 - On a Mac or Linux PC with the helper running, Right Ctrl + S does nothing. That is expected.
 - With a keyboard layout other than US or German, type the install command yourself.
 
@@ -635,8 +676,9 @@ that shows why.
 
 ### Cmd and Option are swapped on a Mac
 
-You use an Apple keyboard, and the switch swaps Alt and Cmd for PC keyboards. Type `K1` or `K2` in
-the console for that Mac.
+The switch swaps Alt and Cmd for PC keyboards on a Mac, and leaves Apple keyboards alone. A keyboard
+that is not made by Apple but has a Mac layout gets swapped too. Type `K1` or `K2` in the console for
+that Mac to turn the swap off for all keyboards there.
 
 ### The pointer stutters or lags
 
@@ -652,8 +694,8 @@ The switch keeps three kinds of memory. You can clear each one on its own.
 |---|---|---|
 | All keyboards and mice | Right Ctrl + F12, or the console `F` | Pair them again. |
 | One keyboard or mouse | Console `X` and its slot number | Pair it again if needed. |
-| Both PCs | Console `f` | On each PC, forget the Twindesk device, then pair again. |
-| One PC | Console `p`, then `d` and its number | On that PC, forget the Twindesk device, then pair again. |
+| Both PCs | Console `f` | On each PC, forget the Twindesk device, then pair again. Any PC may pair now. |
+| One PC | Console `p`, then `d` and its number | On that PC, forget the Twindesk device, then pair again. Any PC may pair on that name now. |
 | PC settings (system, side, screens, pointer) | Console `N!` and Enter | Set up each PC again. Pairings stay. |
 
 ### Factory reset
@@ -665,7 +707,7 @@ There is no single reset button. To bring the switch back to new:
 3. Type `N!` and press Enter (reset PC settings).
 4. On each PC, forget the Twindesk device.
 
-Flashing both boards also clears everything, see
+A full flash of both boards (the images at `0x0`) also clears everything, see
 [Updating the firmware](#updating-the-firmware).
 
 ## Safety and privacy
@@ -695,10 +737,12 @@ What the firmware does with it:
 
 ### Who can connect
 
-- **PCs.** While a PC name (Twindesk PC 1 or PC 2) is not connected, the switch shows it and accepts
-  any computer that pairs with it, without a code. A computer on that name gets your keystrokes when
-  you switch to it. If a PC is off for a long time, check now and then with the console `p` that only
-  your PCs are paired.
+- **PCs.** While a PC name (Twindesk PC 1 or PC 2) is not connected, the switch shows it so its PC
+  can reconnect. Pairing needs no code. A name that has never had a PC (a new switch, or after you
+  made the switch forget that PC) accepts any computer that pairs. A name that already belongs to a PC
+  accepts a new computer only in the 2 minutes after Right Ctrl + P or a 2-second button hold. In
+  those 2 minutes, a stranger nearby could pair first; a computer on a name gets your keystrokes when
+  you switch to it. Now and then, check with the console `p` that only your PCs are paired.
 - **Keyboards and mice.** Pairing needs no code, and the switch takes the strongest device in pairing
   mode. Pair when no unknown device nearby is in pairing mode.
 - **Twindesk setup.** For 3 minutes after Right Ctrl + S, any nearby device can connect to Twindesk

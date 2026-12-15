@@ -73,6 +73,19 @@ int main(void) {
     uint8_t m, k;
     CHECK(!keymap(KEYMAP_US, false, '\n', &m, &k));
     CHECK(!keymap(KEYMAP_DE, false, '\n', &m, &k));
+    // Alt <-> GUI swap for a PC keyboard on a Mac: modifier bits and key codes, left and right
+    uint8_t mods = 0x04 | 0x02 | 0x80, keys[6] = {0xE2, 0x04, 0xE7, 0xE3, 0xE6, 0};  // LAlt, LShift, RGUI
+    keymap_swap_alt_gui(&mods, keys);
+    CHECK(mods == (0x08 | 0x02 | 0x40));                                             // LGUI, LShift, RAlt
+    CHECK(keys[0] == 0xE3 && keys[1] == 0x04 && keys[2] == 0xE6 && keys[3] == 0xE2 && keys[4] == 0xE7 && keys[5] == 0);
+    mods = 0x11;                                                                     // Ctrl only: unchanged
+    keymap_swap_alt_gui(&mods, keys);
+    CHECK(mods == 0x11);
+    // Apple keyboards keep their own Cmd: USB vendor 0x05AC or Bluetooth company 0x004C
+    CHECK(keymap_apple_vendor(0x05AC));
+    CHECK(keymap_apple_vendor(0x004C));
+    CHECK(!keymap_apple_vendor(0x046D));  // Logitech
+    CHECK(!keymap_apple_vendor(0));       // not known
     printf(fails ? "%d FAILED\n" : "all keymap checks passed\n", fails);
     return fails != 0;
 }

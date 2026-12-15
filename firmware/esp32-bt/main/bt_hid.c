@@ -196,6 +196,8 @@ void bt_hid_set_leds(uint8_t bits) {
 
 // Rev D (esp32-revd) overrides this to tune a link as it opens (e.g. no sniff mode for a mouse).
 __attribute__((weak)) void bt_hid_open_hook(const uint8_t bda[6], uint8_t transport, bool kbd_leds) {}
+// Rev D overrides this to learn each device's vendor ID by its source (an Apple keyboard keeps its Cmd key).
+__attribute__((weak)) void bt_hid_vendor_hook(uint8_t src, uint16_t vendor) { (void)src; (void)vendor; }
 
 static void on_open(esp_hidh_dev_t *dev) {
     const uint8_t *bda = esp_hidh_dev_bda_get(dev);
@@ -256,9 +258,11 @@ static void on_open(esp_hidh_dev_t *dev) {
     leds = s_leds;
     xSemaphoreGive(s_lock);
     pend_finish(bda, true); // after s_rt is updated, so the worker's PAIRED count includes this device
-    ESP_LOGI(TAG, "slot %d open: %s '%s' maps %d leds %d", slot, tr == ESP_HID_TRANSPORT_BLE ? "BLE" : "BT",
-             esp_hidh_dev_name_get(dev), n.nmaps, n.has_out);
+    uint16_t vendor = esp_hidh_dev_vendor_id_get(dev);
+    ESP_LOGI(TAG, "slot %d open: %s '%s' maps %d leds %d vendor 0x%04x", slot, tr == ESP_HID_TRANSPORT_BLE ? "BLE" : "BT",
+             esp_hidh_dev_name_get(dev), n.nmaps, n.has_out, vendor);
 
+    bt_hid_vendor_hook(KM_SRC_BT(slot), vendor);
     bt_hid_open_hook(bda, (uint8_t)tr, n.has_out);
 
     if (n.has_out) {

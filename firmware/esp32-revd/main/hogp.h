@@ -27,4 +27,6 @@ void hogp_forget_all(void);
 void hogp_list_bonds(void);        // numbered list of bonded PCs
 void hogp_forget(int idx);         // forget one PC from that list
 void hogp_setup_window(int secs);
+void hogp_pair_window(int secs);   // a new PC may pair on a PC slot that had a PC, for secs (0 = close)
+bool hogp_sec_req(const uint8_t *bda);  // a PC asks to pair (ESP_GAP_BLE_SEC_REQ_EVT): answers it, true = accepted
 void hogp_resend_os(void);  // two chips: the C3 tells each PC's detected OS again ("os <name> auto")  // show the "Twindesk setup" device for the setup page; 0 = hide

@@ -98,6 +98,14 @@ void bt_gap_ble_hook(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
 #endif
 }
 
+#if !CONFIG_KM_PCS_VIA_C3
+// One chip: a PC's pairing request follows hogp's rules; a keyboard's or mouse's is accepted there.
+bool bt_gap_ble_sec_req_hook(uint8_t *bda) {
+    hogp_sec_req(bda);
+    return true;
+}
+#endif
+
 #if CONFIG_KM_PCS_VIA_C3
 // Bluedroid internal (stack/btm/btm_acl.c); ESP-IDF has no public API to forbid sniff on one link.
 extern uint8_t BTM_SetLinkPolicy(uint8_t *remote_bda, uint16_t *settings);
@@ -210,6 +218,7 @@ static void help(void) {
     printf("\nTwindesk rev D. Active PC: %d, %d keyboard/mouse stored\n"
            "  1 / 2   switch to PC 1 / PC 2 (BOOT: short press toggles, hold 2 s pairs)\n"
            "  P       pair a keyboard/mouse (put it in pairing mode first)   B / C  same, BLE / Classic side only\n"
+           "          P also lets a new PC pair on a PC slot that isn't connected, for 2 minutes\n"
            "  F       forget all keyboards/mice\n"
            "  t       type 'hello twindesk'\n"
            "  c       absolute circle      x  sweep to the right edge\n"
@@ -243,7 +252,8 @@ static void console_task(void *arg) {
         switch (c) {
         case 'C': bt_gap_classic_only = true; bt_hid_request_pair(); printf("pairing a Classic keyboard/mouse only: scanning %d s\n", CONFIG_KM_PAIR_SCAN_SECONDS); break;
         case 'B': bt_gap_ble_only = true; bt_hid_request_pair(); printf("pairing a BLE keyboard/mouse only: scanning %d s\n", CONFIG_KM_PAIR_SCAN_SECONDS); break;
-        case 'P': bt_hid_request_pair(); printf("pairing: scanning %d s\n", CONFIG_KM_PAIR_SCAN_SECONDS); break;
+        case 'P': bt_hid_request_pair(); hogp_pair_window(KM_PC_PAIR_SECONDS);
+                  printf("pairing: scanning %d s; a new PC may pair for %d s\n", CONFIG_KM_PAIR_SCAN_SECONDS, KM_PC_PAIR_SECONDS); break;
         case 'F': bt_hid_request_forget(); break;
         case '1': select_host(0); break;
         case '2': select_host(1); break;
@@ -302,7 +312,11 @@ static void button_task(void *arg) {
     for (;;) {
         int down = !gpio_get_level(BOOT_BTN);
         if (down) {
-            if (++held == 2000 / 30) { bt_hid_request_pair(); printf("pairing a keyboard/mouse\n"); }
+            if (++held == 2000 / 30) {
+                bt_hid_request_pair();
+                hogp_pair_window(KM_PC_PAIR_SECONDS);
+                printf("pairing a keyboard/mouse; a new PC may pair for %d s\n", KM_PC_PAIR_SECONDS);
+            }
         } else {
             if (held > 1 && held < 2000 / 30) select_host(!s_active);
             held = 0;

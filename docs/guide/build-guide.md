@@ -339,17 +339,22 @@ There are two ways. Pick one.
 
 ### 8.1 Get the firmware files
 
-You need two files:
+Each board has two files:
 
-- `twindesk-c3.bin` for the ESP32-C3-Zero
-- `twindesk-esp32.bin` for the ESP32-DevKitC
+| Board | First flash (address `0x0`) | Update (address `0x10000`) |
+|---|---|---|
+| ESP32-C3-Zero | `twindesk-c3.bin` | `twindesk-c3-app.bin` |
+| ESP32-DevKitC | `twindesk-esp32.bin` | `twindesk-esp32-app.bin` |
 
 Download location: to be confirmed (planned: a release page next to the setup page). To build them
-yourself from the repository, run `bash firmware/release.sh`. It needs ESP-IDF 5.5 and writes both
-files into `firmware/flash/`.
+yourself from the repository, run `bash firmware/release.sh`. It needs ESP-IDF 5.5 and writes all
+four files and the flasher's manifests into `firmware/flash/`.
 
-Each file is a complete image written at address 0. It replaces everything on the chip, including
-saved pairings and settings. That is fine on a first flash.
+The first-flash file is a complete image written at address 0. It replaces everything on the chip,
+including saved pairings and settings. That is fine on a first flash. The update file holds only the
+program: written at `0x10000` it keeps the pairings and settings. Use it for every later update (the
+commands below, with `0x10000` and the `-app.bin` file; on the flash page, the **Update** buttons with
+**Erase device** unticked).
 
 ### 8.2 Way A: browser flasher (boards off the carrier)
 
@@ -364,9 +369,9 @@ python3 -m http.server     # then open http://localhost:8000 in Chrome or Edge
 **C3-Zero first:**
 
 1. Plug the C3-Zero (not on the carrier) into the computer with USB-C.
-2. Under "1. ESP32-C3-Zero", click **Install** and pick its port (often "USB JTAG/serial debug
-   unit").
-3. If it offers to erase the device first, say yes on a first install.
+2. Under "First flash", "1. ESP32-C3-Zero", click **Install** and pick its port (often "USB
+   JTAG/serial debug unit").
+3. When it offers to erase the device first, tick it on a first install.
 4. Wait for "Installation complete". Unplug.
 5. If it cannot connect: unplug, hold the C3-Zero's **BOOT** button, plug in, release, try again.
    Unplug and plug in again afterwards so it starts normally.
@@ -374,7 +379,8 @@ python3 -m http.server     # then open http://localhost:8000 in Chrome or Edge
 **Then the DevKitC:**
 
 1. Plug the DevKitC (not on the carrier) into the computer with micro-USB.
-2. Under "2. ESP32-DevKitC", click **Install** and pick its port (often "CP210x").
+2. Under "First flash", "2. ESP32-DevKitC", click **Install** and pick its port (often "CP210x").
+   Tick **Erase device**.
 3. If it fails to connect, hold the DevKit's **BOOT** button while it connects.
 4. Wait for "Installation complete". Unplug.
 
@@ -410,6 +416,8 @@ older spellings below still work there.
 esptool.py --chip esp32c3 --port PORT write_flash 0x0 twindesk-c3.bin
 ```
 
+For an update instead, keeping the pairings: `write_flash 0x10000 twindesk-c3-app.bin`.
+
 If it cannot connect: unplug, push a thin pin through the BOOT pinhole (or press the C3-Zero's
 BOOT button) and hold it, plug in, release, run the command again. Afterwards unplug and plug in
 again so the C3 starts normally.
@@ -435,6 +443,9 @@ Wait about 5 seconds for the C3 to start.
 ```bash
 esptool.py --chip esp32 --port PORT --baud 115200 --before no_reset --after no_reset write_flash 0x0 twindesk-esp32.bin
 ```
+
+For an update instead, keeping the pairings and settings: the same command with
+`write_flash 0x10000 twindesk-esp32-app.bin`.
 
 - Keep `--baud 115200`. The C3's bridge runs at a fixed 115200 and does not follow a baud change.
 - `--before no_reset` and `--after no_reset` are required: esptool cannot reset the ESP32 itself

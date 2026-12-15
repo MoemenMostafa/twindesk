@@ -6,7 +6,7 @@ else()
     set(pc_src "hogp.c" "ptr_track.c")
 endif()
 idf_component_register(
-    SRCS "main.c" "status_led.c" "${pc_src}" "km_glue.c" "keymap.c" "ptr_curves.c" "kbd_debounce.c"
+    SRCS "main.c" "status_led.c" "${pc_src}" "km_glue.c" "keymap.c" "setup_os.c" "ptr_curves.c" "kbd_debounce.c"
          "../../esp32-bt/main/bt_gap.c" "../../esp32-bt/main/bt_hid.c" "../../esp32-bt/main/devices.c"
          "../../common/hid_parser.c" "../../common/km_proto.c"
          "../../rp2040-a/src/km_core.c"
