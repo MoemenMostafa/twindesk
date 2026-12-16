@@ -531,9 +531,9 @@ footer{font-family:var(--f-mono);font-size:12px;color:var(--muted);border-top:1p
     </div>
     <ul class="guards">
       <li><span class="pill">buyer adds</span><span>An Espressif ESP32-DevKitC V4 (38 pins, WROOM-32E) and a Waveshare ESP32-C3-Zero. DevKit clones differ in width and pinout, so the guide names this exact board.</span></li>
-      <li><span class="pill">printed</span><span>Base, cover and button cap, 87 × 45 × 26.3 mm in PETG. Made like revs A–C: cover printed top-face-down, one port notch open at its edge, snap rail, no screws.</span></li>
+      <li><span class="pill">printed</span><span>Base, cover and button cap, 87 × 45 × 27.0 mm in PETG. Made like revs A–C: cover printed top-face-down, one port notch open at its edge, snap rail, no screws.</span></li>
       <li><span class="pill">one cable</span><span>The C3-Zero's USB-C powers both boards; D3 feeds the DevKit's 5V pin. The C3 also passes its USB console through to the ESP32 and can put it into its bootloader, so setup and updates use the same cable.</span></li>
-      <li><span class="pill">status</span><span>Routed on 2 layers, design rule check 0 errors. Gerbers exported, nothing ordered. Header heights and pin positions come from the makers' drawings; a caliper check on real boards comes before the order and before the case is final.</span></li>
+      <li><span class="pill">status</span><span>Routed on 2 layers, design rule check 0 errors. Gerbers exported, nothing ordered. Header heights and pin positions come from the makers' drawings; the C3-Zero's heights from two 3D models, with the case's USB-C opening sized for both. A caliper check of the DevKitC comes before the order and before the case is final.</span></li>
       <li><span class="pill">files</span><span><span class="mono">schematic/revd-diy/</span>, <span class="mono">hardware/easyeda-revd-diy/</span>, <span class="mono">hardware/jlcpcb-revd-diy/</span> (Gerbers and order notes), <span class="mono">hardware/shell/build_shell_revd_diy.mjs</span> (base, cover and button STLs) and <span class="mono">hardware/revd-diy-kit/PACKING_LIST.md</span>.</span></li>
     </ul>
   </div>
@@ -1152,7 +1152,7 @@ const TRACES_B=[
  {pts:[[18.5,23.3],[29.9,23.3],[29.9,46],[33.45,46]],pair:.4,lab:'ESP EN/IO0',lx:25,ly:22.4}
 ];
 /* rev D DIY kit: an ESP32-DevKitC V4 and an ESP32-C3-Zero plug into an 82 x 40 mm through-hole carrier
-   (numbers from docs/revd-diy/board.json and schematic/revd-diy/place.pcb.js; DRAFT, caliper check pending).
+   (numbers from docs/revd-diy/board.json and schematic/revd-diy/place.pcb.js; DRAFT, DevKitC caliper check pending).
    The board layout drawing is not drawn for rev D; the 3D view uses these parts, the dev boards as simple blocks */
 const RD={notch:[0,15,10,34],slot:[61.2,11.5,72.8,21.5],holes:[[3.2,3.2],[78.8,3.2],[3.2,36.8],[78.8,36.8]],
   j1:n=>[8.34+(n-1)*2.54,11.8],j2:n=>[8.34+(n-1)*2.54,37.2],j3:n=>[59.38,38.21-(n-1)*2.54],j4:n=>[74.62,38.21-(n-1)*2.54]};
@@ -1162,7 +1162,7 @@ const P_D=[
  {ref:'J3',name:'Female header 1 × 9, C3-Zero',x:58.11,y:16.62,w:2.54,d:22.86,h:8.5,kind:'fhdr'},
  {ref:'J4',name:'Female header 1 × 9, C3-Zero',x:73.35,y:16.62,w:2.54,d:22.86,h:8.5,kind:'fhdr'},
  {ref:'A1',name:'ESP32-DevKitC V4, plugs in',x:1,y:10.53,w:54.3,d:27.94,h:15.7,kind:'devkit'},
- {ref:'A2',name:'ESP32-C3-Zero, plugs in',x:58,y:16.3,w:18,d:23.5,h:15.2,kind:'c3'},
+ {ref:'A2',name:'ESP32-C3-Zero, plugs in',x:58,y:16.3,w:18,d:23.5,h:15.91,kind:'c3'},
  {ref:'SW1',name:'Button, 13 mm tall',x:47,y:2.4,w:6,d:6,h:13,kind:'tact13'},
  {ref:'LED1',name:'D1, PC 1 LED, 3 mm green',x:24.02,y:5.3,w:3,d:3,h:5.3,kind:'led3',col:'#38d27a'},
  {ref:'LED2',name:'D2, PC 2 LED, 3 mm blue',x:37.52,y:5.3,w:3,d:3,h:5.3,kind:'led3',col:'#4aa3ff'},
@@ -1196,7 +1196,7 @@ const REVS={
     tb:['KM-01 · Rev C','2026-12-11','88, SMT by JLCPCB','88 parts, assembled by JLCPCB'],portView:{theta:-1.25,phi:1.2,r:230}},
  d:{P:P_D,TRACES:TRACES_D,ports:[],silk:[['PC 1',20.4,6.8],['PC 2',35,6.8],['BUTTON',56.4,5.4]],rev:'REV D',side:[],logo:[0,0],w:82,d:40,holes:RD.holes,vias:VIAS_D,sec:false,noTop:true,
     stl:'revd-diy/shell.json',slits:[[-15.48,-13.2],[-1.98,-13.2]],pin:[],lift:0,shift:0,
-    dims:['82 × 40 × 1.6 mm, 2 layers','87 × 45 × 26.3 mm, PETG'],
+    dims:['82 × 40 × 1.6 mm, 2 layers','87 × 45 × 27.0 mm, PETG'],
     tb:['KM-01 · Rev D','2026-12-13','12 through-hole + 2 plug-in dev boards','DIY kit, draft: two dev boards on a through-hole carrier']}
 };
 let RV=REVS.a,P=RV.P,TRACES=RV.TRACES;
@@ -1514,13 +1514,13 @@ function partMesh(p){
       [d/2-6.5,d/2+6.5].forEach(z=>{add(3.5,1.6,2.6,M.chip,w-3.5,mt+.8,z);add(1.4,.6,1.2,M.actuator,w-3.5,mt+1.9,z);});  /* EN, BOOT */
       add(5,1,5,M.chip,w-13,mt+.5,d/2);                          /* USB-UART bridge */
       break;}
-    case 'c3': {const z0=11,mt=12;
+    case 'c3': {const z0=11,mt=12.6;                          /* heights from the C3-Zero 3D model M1 (place.pcb.js): 1.6 PCB */
       [1.38,16.62].forEach(x=>add(2.54,2.5,22.86,M.chip,x,8.5+1.25,.32+11.43));                /* male header plastic */
-      add(w,1,d,M.modPcb,w/2,z0+.5,d/2);
+      add(w,1.6,d,M.modPcb,w/2,z0+.8,d/2);
       add(5,.9,5,M.chip,w/2,mt+.45,12);
       add(3.2,1.2,1.6,M.ceramic,w/2,mt+.6,2.2);                  /* chip antenna, over the slot */
-      add(8.94,3.2,7.3,M.metal,w/2,mt+1.6,d+1.5-3.65);add(8.04,2.2,.3,M.dark,w/2,mt+1.6,d+1.6);   /* USB-C, 1.5 mm over the back edge */
-      add(2.6,1.6,3.4,M.chip,3.8,mt+.8,12.7);cyl(.7,.4,M.actuator,3.8,mt+1.8,12.7,g);           /* BOOT, under the pinhole */
+      add(8.94,3.21,6.8,M.metal,w/2,mt+.1+1.605,d+1.25-3.4);add(8.04,2.2,.3,M.dark,w/2,mt+1.705,d+1.35);   /* USB-C, 1.25 mm past the C3 end */
+      add(3.2,1.8,4.2,M.chip,4,mt+.9,12.64);cyl(.7,.4,M.actuator,4,mt+2,12.64,g);              /* BOOT, under the pinhole */
       break;}
     case 'tact13':
       add(w,3.5,d,M.chip,w/2,1.75,d/2);add(w-.2,.3,d-.2,M.metal,w/2,3.65,d/2);cyl(1.75,h-3.8,M.actuator,w/2,3.8+(h-3.8)/2,d/2,g);break;
@@ -1680,7 +1680,7 @@ function buildShell(){
 
 /* (both mappings below are mirror images, so each triangle's vertex order is reversed to keep its faces pointing out) */
 /* revs C and D: the shell is the printable STL set itself (base as printed; cover printed top-face-down, so it is
-   turned back over: STL (x, y, z) -> cover (x, y = -y_stl, z = top - z_stl), top 16.3 mm for rev C, 26.3 for rev D).
+   turned back over: STL (x, y, z) -> cover (x, y = -y_stl, z = top - z_stl), top 16.3 mm for rev C, 27.0 for rev D).
    STL x is board x - w/2, STL y is board y - d/2, z is up. Rev D adds the printed button cap, upright at the origin,
    moved to button_at. RV.stl names the JSON file holding the binary STLs (base64), since the page host serves no .stl files */
 const shellFiles={};let shellTok=0;
@@ -1726,8 +1726,8 @@ const TAGS_C=[
  {t:'USB-A 1',x:39,y:-1,h:5.7},{t:'USB-A 2',x:56,y:-1,h:5.7},{t:'Switch',x:25,y:10.5,h:4.3},{t:'LEDs',x:26.5,y:3,h:.6}
 ];
 const TAGS_D=[
- {t:'Antenna',x:4,y:24.5,h:13.4},{t:'ESP32-DevKitC',x:30,y:24.5,h:15.7},{t:'ESP32-C3-Zero',x:67,y:26,h:15.2},{t:'Antenna',x:67,y:18,h:13.2},
- {t:'USB-C',x:67,y:41.5,h:13.6},{t:'Button',x:50,y:5.4,h:13},{t:'LEDs',x:32.3,y:6.8,h:5.3}
+ {t:'Antenna',x:4,y:24.5,h:13.4},{t:'ESP32-DevKitC',x:30,y:24.5,h:15.7},{t:'ESP32-C3-Zero',x:67,y:26,h:15.9},{t:'Antenna',x:67,y:18,h:13.8},
+ {t:'USB-C',x:67,y:41.05,h:14.3},{t:'Button',x:50,y:5.4,h:13},{t:'LEDs',x:32.3,y:6.8,h:5.3}
 ];
 let TAGS=[];
 function makeTags(){tagsEl.innerHTML='';TAGS=(RV===REVS.b?TAGS_B:RV===REVS.c?TAGS_C:RV===REVS.d?TAGS_D:TAGS_A).map(t=>Object.assign({},t));

@@ -37,7 +37,7 @@ Bought the no-solder kit? Skip sections 3 to 5 and start at
 | --- | --- |
 | Carrier PCB, 82 × 40 mm | 2 layers. D3 (a small 6-pin chip) is already soldered on. |
 | Bag of 11 through-hole parts | Listed in [section 3](#3-check-the-parts). 72 solder joints in total. |
-| Printed case, PETG | Base, cover and button cap. Outside 87 × 45 × 26.3 mm. No screws. |
+| Printed case, PETG | Base, cover and button cap. Outside 87 × 45 × 27.0 mm. No screws. |
 
 ### You add
 
