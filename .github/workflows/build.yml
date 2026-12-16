@@ -1,0 +1,83 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  host-tests:
+    name: Host tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run the firmware unit tests (gcc, AddressSanitizer + UBSan)
+        run: make -C firmware/tests run
+
+  esp-idf:
+    name: ESP-IDF ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.5.6
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "rev D ESP32",         dir: esp32-revd, target: esp32,   app: km_esp32_revd }
+          - { name: "rev D ESP32-C3",      dir: c3-revd,    target: esp32c3, app: km_c3_revd }
+          - { name: "esp32-bt ESP32",      dir: esp32-bt,   target: esp32,   app: "" }
+          - { name: "esp32-bt ESP32-C3",   dir: esp32-bt,   target: esp32c3, app: "" }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Apply the Twindesk ESP-IDF patch
+        shell: bash
+        run: git -C "$IDF_PATH" apply "$GITHUB_WORKSPACE/firmware/patches/esp-idf-5.5.6-peer-conn-params-hook.patch"
+      - name: Build
+        shell: bash
+        working-directory: firmware/${{ matrix.dir }}
+        run: |
+          # sdkconfig.defaults plus sdkconfig.defaults.<target> when there is one (ESP-IDF adds it)
+          . "$IDF_PATH/export.sh" >/dev/null
+          idf.py -B build-ci -D SDKCONFIG=sdkconfig.ci set-target ${{ matrix.target }}
+          idf.py -B build-ci -D SDKCONFIG=sdkconfig.ci build
+      - name: Keep the app image
+        if: matrix.app != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}
+          path: firmware/${{ matrix.dir }}/build-ci/${{ matrix.app }}.bin
+          if-no-files-found: error
+
+  rp2040:
+    name: RP2040 ${{ matrix.side }} ${{ matrix.board }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [a, b]
+        board: [pico, zero, revb, revc]
+    env:
+      PICO_SDK_PATH: ${{ github.workspace }}/pico-sdk
+      PICO_PIO_USB_PATH: ${{ github.workspace }}/Pico-PIO-USB
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Arm toolchain
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib cmake ninja-build
+      - name: Get Pico SDK 2.3.1 and Pico-PIO-USB 0.7.3
+        run: |
+          git clone --depth 1 --branch 2.3.1 https://github.com/raspberrypi/pico-sdk.git "$PICO_SDK_PATH"
+          git -C "$PICO_SDK_PATH" submodule update --init --depth 1 lib/tinyusb
+          git clone --depth 1 --branch 0.7.3 https://github.com/sekigon-gonnoc/Pico-PIO-USB.git "$PICO_PIO_USB_PATH"
+      - name: Build
+        run: |
+          cmake -S firmware/rp2040-${{ matrix.side }} -B build -G Ninja -DKM_BOARD=${{ matrix.board }}
+          cmake --build build
+      - name: Keep the UF2
+        uses: actions/upload-artifact@v4
+        with:
+          name: twindesk_${{ matrix.side }}-${{ matrix.board }}
+          path: build/twindesk_${{ matrix.side }}.uf2
+          if-no-files-found: error

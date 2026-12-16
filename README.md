@@ -1,5 +1,17 @@
 # Twindesk
 
+<p align="center">
+  <a href="https://github.com/MoemenMostafa/twindesk/actions/workflows/build.yml"><img src="https://github.com/MoemenMostafa/twindesk/actions/workflows/build.yml/badge.svg" alt="Build status"></a>
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/firmware-GPL--3.0-blue" alt="Firmware license: GPL-3.0"></a>
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/hardware-CERN--OHL--S--2.0-orange" alt="Hardware license: CERN-OHL-S-2.0"></a>
+  <a href="LICENSE.md"><img src="https://img.shields.io/badge/docs-CC%20BY--SA%204.0-lightgrey" alt="Docs license: CC BY-SA 4.0"></a>
+  <br>
+  <img src="https://img.shields.io/badge/ESP--IDF-v5.5.6-E7352C?logo=espressif&logoColor=white" alt="ESP-IDF v5.5.6">
+  <img src="https://img.shields.io/badge/Bluetooth-LE%20%2B%20Classic-0082FC?logo=bluetooth&logoColor=white" alt="Bluetooth LE and Classic">
+  <img src="https://img.shields.io/badge/works%20with-Windows%20%7C%20macOS%20%7C%20Linux-555" alt="Works with Windows, macOS and Linux">
+  <img src="https://img.shields.io/badge/open%20hardware-DIY%20kit-2ea44f" alt="Open hardware DIY kit">
+</p>
+
 **One Bluetooth keyboard and mouse for two computers.** Move the mouse past the edge of one screen
 and it carries on onto the other computer, with the keyboard following. Nothing to install on the PCs,
 no cables to them, and it works with Windows, macOS and Linux.
