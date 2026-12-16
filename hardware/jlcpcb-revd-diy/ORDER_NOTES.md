@@ -2,12 +2,12 @@
 
 **Status: DRAFT — not ordered.** Before ordering (bench 2026-12-15, `docs/revd-diy/bench-wires.md`):
 - R3 changes from 1 kOhm to **330 Ohm** (C61290, as R1/R2) and its silkscreen value from "1k" to "330"; regenerate the PCB and these Gerbers.
-- The C3 board stays the **Waveshare ESP32-C3-Zero** (owner's decision 2026-12-15; the bench used a C3 SuperMini, which does not fit this footprint). Caliper check on a real C3-Zero still pending. Source (owner, 2026-12-15): TinyTronics NL, https://www.tinytronics.nl/nl/development-boards/microcontroller-boards/met-wi-fi/waveshare-esp32-c3-zero (Berrybase's "Waveshare ESP32-C3 Mini" WS-25452 is the same board but out of stock).
+- The C3 board stays the **Waveshare ESP32-C3-Zero** (owner's decision 2026-12-15; the bench used a C3 SuperMini, which does not fit this footprint). No caliper check for it (owner, 2026-12-16): its footprint comes from Waveshare's dimension drawing (18.00 × 23.50, pitch 2.54, pin 1 at 1.59 from the USB-C end, rows 18.00 − 2 × 1.38 = 15.24 apart), which is what the PCB already uses, so nothing on the PCB moves. The drawing gives no heights; the case's USB-C notch and BOOT pinhole use estimates (C3-Zero PCB 1.0 mm, USB-C shell 3.2 mm, BOOT switch 2.0 mm). Source (owner, 2026-12-15): TinyTronics NL, https://www.tinytronics.nl/nl/development-boards/microcontroller-boards/met-wi-fi/waveshare-esp32-c3-zero (Berrybase's "Waveshare ESP32-C3 Mini" WS-25452 is the same board but out of stock).
 - Step 6 passed. The 3V3 rail check showed a diode in the 5V path starves the DevKit's 3.3 V regulator (1N4007: 2.88 V; 1N5822 estimated ~3.29 V, marginal). **D3 changes from the 1N5822 (C2476) to a TI LM66100DCKR ideal diode (C2869734, SC-70-6)**, which makes this a **PCBA order**: JLCPCB solders that one part; everything else stays through-hole for the buyer.
 - **Silkscreen names the exact modules** (owner, 2026-12-15), so the board itself tells the builder what to plug in: inside the DevKit outline "Espressif ESP32-DevKitC V4 (38 pins, WROOM-32E)", inside the C3 outline "Waveshare ESP32-C3-Zero" with "not C3 SuperMini", each with a pin-1 / USB-end arrow; larger than today's 1.0 mm labels (`schematic/revd-diy/place.pcb.js` TEXTS). Also add the CERN-OHL-S Source Location "github.com/MoemenMostafa/twindesk" and "CERN-OHL-S-2.0" on the bottom silk.
 
-Before ordering, the owner measures both dev boards with calipers (header pitch, row spacing, pin-1
-offset; the C3-Zero row spacing of 15.24 mm is inferred, not dimensioned) and finishes the bench test of
+Before ordering, the owner measures the DevKitC with calipers (header pitch, row spacing, pin-1
+offset; the C3-Zero is taken from Waveshare's drawing, see above) and finishes the bench test of
 the wiring (`docs/revd-diy/bench-wires.md`). If any number changes, update `schematic/revd-diy/netlist.js`
 and `place.pcb.js`, then re-run the script and re-export these Gerbers.
 

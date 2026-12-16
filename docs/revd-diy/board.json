@@ -1,5 +1,5 @@
 {
-  "status": "DRAFT — caliper check pending",
+  "status": "DRAFT — DevKitC caliper check pending; C3-Zero XY from Waveshare drawing, heights estimated",
   "note": "Twindesk rev D DIY carrier. mm, origin at the board bottom-left corner, +y to the back edge, z from the board top face. Written by schematic/revd-diy/place.pcb.js from the placed EasyEDA pads.",
   "w": 82,
   "d": 40,

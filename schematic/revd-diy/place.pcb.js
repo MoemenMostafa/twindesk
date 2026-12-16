@@ -5,7 +5,8 @@
 //   drc: true runs the PCB editor's DRC and counts ratlines; gerber: '/abs/....zip' exports the Gerbers;
 //   renders: '/abs/dir' saves top.png and bottom.png of the canvas.
 // Safe to re-run: it deletes its own tracks, vias, pours, regions, outline, cut-out, holes and texts first.
-// DRAFT: the header geometry below is from the makers' drawings; the owner's caliper check is pending.
+// DRAFT: the header geometry below is from the makers' drawings. C3-Zero: XY from Waveshare's drawing, no caliper
+//   check (owner, 2026-12-16); its heights (C3_T, USBC_H, C3_BOOT_H) are estimates. DevKitC: caliper check pending.
 //
 // Units: mm in this file, origin at the board's bottom-left corner, +y towards the back edge.
 // EasyEDA works in mil with y up; mil() converts.
@@ -18,6 +19,8 @@
 //   USB-C face past the C3-Zero PCB end: 1.7 mm, read off Waveshare's drawing by pixel scale (18.00 mm = 526 px):
 //   shell top at y 104 px, PCB edge at y 155 px, 28.94 px/mm -> 1.76 mm. Drawing has no heights.
 //   BOOT button centre 3.8 mm from the pins 1-9 edge, 10.8 mm from the USB-C end (same pixel scale).
+//   Re-read 2026-12-16 on the shop listing's copy (18.00 mm = 382 px): USB-C 1.68 mm past the end; BOOT 3.9 / 10.5.
+//   Within the 1.2 mm pinhole's reach of a ~3 mm actuator, so kept.
 // USB-C 1.5 mm past the carrier edge, as rev C's sockets.
 const PCB_UUID = '7bec4aa39d24da7e';
 const args = (typeof __CLI__ !== 'undefined' && __CLI__.args) || {};
@@ -232,7 +235,7 @@ const c3x0 = (PADS.J3['1'].x + PADS.J4['1'].x) / 2 - 9, c3top = PADS.J3['1'].y +
 // plastic 2.5 (standard 2.54 mm pin header that comes with the boards) = 11.0 to the underside of each dev board.
 const Z_BOARD = 8.5 + 2.5, C3_T = 1.0, USBC_H = 3.2, C3_BOOT_H = 2.0;
 const board = {
-  status: 'DRAFT — caliper check pending',
+  status: 'DRAFT — DevKitC caliper check pending; C3-Zero XY from Waveshare drawing, heights estimated',
   note: 'Twindesk rev D DIY carrier. mm, origin at the board bottom-left corner, +y to the back edge, z from the board top face. Written by schematic/revd-diy/place.pcb.js from the placed EasyEDA pads.',
   w: W, d: D,
   holes: HOLES.map(([x, y]) => [x, y]),
