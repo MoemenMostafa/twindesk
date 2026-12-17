@@ -3,7 +3,7 @@
 //   A2 = Waveshare ESP32-C3-Zero (18 pins) on J3 + J4 (1 x 9 female headers)
 // The buyer solders everything; the kit ships J1-J4, SW1, D1-D3 and R1-R4 (all through-hole).
 //
-// ---- Header geometry (from the makers' drawings; owner caliper check pending) ----
+// ---- Header geometry (from the makers' drawings; DevKitC caliper check pending, C3-Zero from the drawing) ----
 // DevKitC V4, Espressif dimension drawing
 //   https://dl.espressif.com/dl/schematics/esp32_devkitc_v4_dimensions.pdf (DXF next to it)
 //   pitch 2.54 mm, 19 pins per row
@@ -14,10 +14,13 @@
 // C3-Zero, Waveshare dimension drawing
 //   https://www.waveshare.com/w/upload/e/e7/ESP32-C3-Zero_02.jpg (linked from https://www.waveshare.com/wiki/ESP32-C3-Zero)
 //   pitch 2.54 mm, 9 pins per side
-//   row spacing 15.24 mm (600 mil): not dimensioned directly. The drawing gives the 18.00 mm width and a
-//     1.38 mm callout I read as long edge to pin centre line, so 18.00 - 2 x 1.38 = 15.24
-//   PCB 18.00 x 23.50 mm; pin 1 1.59 mm from the USB-C end (9 x 2.54 pins span 1.59 + 8 x 2.54 + 1.59)
-// OWNER CALIPER CHECK PENDING for both boards (pitch, row spacing, pin-1 offset).
+//   row spacing 15.24 mm (600 mil) = 18.00 - 2 x 1.38: the 1.38 callout runs from the long edge to the pin
+//     centre line (its extension line passes through the hole centres; checked 2026-12-16 on the listing copy)
+//   PCB 18.00 x 23.50 mm, corner R1.00; pin 1 1.59 mm from the USB-C end (1.59 + 8 x 2.54 + 1.59 = 23.50)
+//   The 4.67 callout is the USB-C shell's right side to the board edge: the socket (about 8.6-8.9 wide) sits
+//     near the centre. It is not the socket width.
+// C3-Zero: owner's decision 2026-12-16, its XY numbers come from this drawing, no caliper check.
+// DevKitC V4: OWNER CALIPER CHECK PENDING (pitch, row spacing, pin-1 offset).
 //
 // ---- Pin order (the order the female headers see, pin 1 at the board's top) ----
 // DevKitC V4: Espressif user guide, "Header Block"

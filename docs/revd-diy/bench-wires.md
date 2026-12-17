@@ -97,4 +97,4 @@ With only the C3's USB-C plugged in, measure the DevKit 3V3 pin during BLE activ
 ### Resistor value
 - **R3 (C3 GPIO5 TX -> ESP32 U0RXD): 330 Ohm.** 1 kOhm fails: on the DevKitC the CP2102N TXD sits on U0RXD with 0 Ohm and stays powered from VDD33 even with the micro-USB unplugged, so it holds the line high; from the pass/fail pair its pull is roughly 1-3 kOhm. 330 Ohm passed every test. Contention when both USB cables are in: at most 3.3 V / 330 Ohm = 10 mA (Step 6 to confirm).
 - **R4 (ESP32 U0TXD -> C3 GPIO6 RX): 1 kOhm kept**, passed every test.
-- PCB follow-up: R3 to C61290 (330 Ohm, as R1/R2) and its silkscreen value "1k" -> "330" in place.pcb.js; regenerate with the C3-Zero caliper results.
+- PCB follow-up: R3 to C61290 (330 Ohm, as R1/R2) and its silkscreen value "1k" -> "330" in place.pcb.js; regenerate (C3-Zero: no caliper check, owner 2026-12-16; its footprint is Waveshare's drawing, already in place.pcb.js).

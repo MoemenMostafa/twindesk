@@ -1,4 +1,4 @@
-// Twindesk rev D DIY kit case: base + cover + button cap as printable STLs. DRAFT: the board numbers wait on a caliper check.
+// Twindesk rev D DIY kit case: base + cover + button cap as printable STLs. DRAFT: the DevKitC numbers wait on a caliper check.
 // The 82 x 40 mm carrier holds an ESP32-DevKitC V4 and an ESP32-C3-Zero on 8.5 mm female headers. One port: the C3's USB-C
 // on the back edge. Two 3 mm LEDs and a 13 mm tactile switch along the front; a pinhole over the C3-Zero's BOOT button.
 // Every board number comes from docs/revd-diy/board.json (origin at the board's bottom-left, +y to the back, z from its top face).
@@ -29,7 +29,13 @@ const OW = B.w + 2 * (GAP + T), OD = B.d + 2 * (GAP + T);       // 87 x 45
 const FLOOR = 2, SPLIT = 4;                                     // base floor top, split line
 const BOARD_Z = 6, BOARD_T = 1.6, BOARD_TOP = BOARD_Z + BOARD_T; // 4 mm standoffs (header tails and solder joints under the board)
 const bz = z => BOARD_TOP + z;
-const TOPIN = bz(B.devkit.top_z_est + 1), TOP = TOPIN + 2;      // cavity: socketed DevKit + 1 mm; 2 mm top plate
+// USB-C height is known only to +-ZT (board.json usbc.z_tol: two C3-Zero 3D models disagree on its PCB thickness), so the
+// socket hole and the plug recess grow by ZT above and below, and every fit check runs at both ends of the range.
+const ZT = B.usbc.z_tol || 0;
+// Cavity: 1 mm over the socketed DevKit, and high enough that the USB-C plug recess (up to the plug centre + 3.75 + ZT)
+// leaves 1.35 mm of the 2 mm top plate above it. Since 2026-12-16 (C3-Zero heights from its 3D models) the second rule
+// sets it: the case is 0.7 mm taller than before.
+const TOPIN = Math.max(bz(B.devkit.top_z_est + 1), bz(B.usbc.z_center) + 3.75 + ZT + 1.35 - 2), TOP = TOPIN + 2;
 const PLUG_X = bx(B.usbc.x), PLUG_Z = bz(B.usbc.z_center);      // USB-C centre
 const SOCK = by(B.usbc.face_y);                                 // socket face, inside the back wall
 const HOLES = B.holes.map(([x, y]) => [bx(x), by(y)]);
@@ -89,7 +95,7 @@ for (const [a0, a1] of [[-xEnd, PLUG_X - 6.75], [PLUG_X + 6.75, xEnd]]) if (a1 -
 // USB-C tab that fills the cover notch below the opening. Full wall thickness, 12.6 wide, up to the plug recess;
 // then only the inner 1.2 mm (under the socket hole), 9.0 wide, up to 1.8 mm under the plug centre.
 // (rev C used the 9.0 x 1.2 step all the way down; here the tab is 15 mm tall, so its lower part is the full 2.2 x 12.6.)
-const TAB_LO = PLUG_Z - 3.75, TAB_HI = PLUG_Z - 1.8;
+const TAB_LO = PLUG_Z - 3.75 - ZT, TAB_HI = PLUG_Z - 1.8 - ZT;
 baseAdd.push(box(PLUG_X - 6.3, PLUG_X + 6.3, OD / 2 - T, OD / 2, SPLIT - 0.01, TAB_LO));
 baseAdd.push(box(PLUG_X - 4.5, PLUG_X + 4.5, OD / 2 - T, SOCK, SPLIT - 0.01, TAB_HI));
 base = U(base, ...baseAdd);
@@ -97,10 +103,10 @@ base = U(base, ...baseAdd);
 // ================= COVER =================
 let cover = body(SPLIT, TOP, VG, CH).subtract(cavity(SPLIT - 1, TOPIN));
 const cut = [];
-// back wall, USB-C: inner 1.2 mm a 9.4 x 3.6 hole around the socket, outer 1.0 mm a 13 x 7.5 recess for the plug body;
+// back wall, USB-C: inner 1.2 mm a 9.4 x (3.6 + 2 ZT) hole around the socket, outer 1.0 mm a 13 x (7.5 + 2 ZT) recess for the plug body;
 // below the plug recess the notch is 13 wide through the whole wall for the tab. All open at the bottom edge (no bridges).
-cut.push(box(PLUG_X - 4.7, PLUG_X + 4.7, OD / 2 - T - 0.5, SOCK + 0.01, SPLIT - 1, PLUG_Z + 1.8));
-cut.push(box(PLUG_X - 6.5, PLUG_X + 6.5, SOCK - 0.01, OD / 2 + 1, SPLIT - 1, PLUG_Z + 3.75));
+cut.push(box(PLUG_X - 4.7, PLUG_X + 4.7, OD / 2 - T - 0.5, SOCK + 0.01, SPLIT - 1, PLUG_Z + 1.8 + ZT));
+cut.push(box(PLUG_X - 6.5, PLUG_X + 6.5, SOCK - 0.01, OD / 2 + 1, SPLIT - 1, PLUG_Z + 3.75 + ZT));
 cut.push(box(PLUG_X - 6.5, PLUG_X + 6.5, OD / 2 - T - 0.5, OD / 2 + 1, SPLIT - 1, TAB_LO + 0.2));
 // snap groove (0.45 deep, Z 4.85..5.55) and a 45° lead-in on the inside bottom edge
 cut.push(cavity(4.85, 5.55, 0.45));
@@ -170,9 +176,14 @@ const parts = {
   board: box(bx(0), bx(B.w), by(0), by(B.d), BOARD_Z, BOARD_TOP)
     .subtract(U(...B.cutouts.map(c => box(bx(c.x0), bx(c.x1), by(c.y0), by(c.y1), 0, 20)))),
   devkit: box(...DEV[0]), antenna: box(...DEV[1]), c3: box(...DEV[2]),
-  // USB-C socket (8.94 x 3.2, 7.3 deep from its face) and a plug body (12.4 x 6.9) pushed in to the face
-  usbc: box(PLUG_X - 4.47, PLUG_X + 4.47, SOCK - 7.3, SOCK, PLUG_Z - 1.6, PLUG_Z + 1.6),
-  plug: box(PLUG_X - 6.2, PLUG_X + 6.2, SOCK, SOCK + 20, PLUG_Z - 3.45, PLUG_Z + 3.45),
+  // USB-C socket (8.94 x 3.21, 7.3 deep from its face) and a plug body (12.4 x 6.9) pushed in to the face, at both ends
+  // of the height range (+-ZT); the socket also 0.45 mm further out (Waveshare's drawing reads 1.7 past the C3, the
+  // 3D models 1.25-1.37), where it still sits inside the plug recess
+  ...Object.fromEntries([-1, 1].flatMap(s => [
+    [`usbc_${s < 0 ? 'lo' : 'hi'}`, box(PLUG_X - 4.47, PLUG_X + 4.47, SOCK - 7.3, SOCK, PLUG_Z + s * ZT - 1.605, PLUG_Z + s * ZT + 1.605)],
+    [`usbc_far_${s < 0 ? 'lo' : 'hi'}`, box(PLUG_X - 4.47, PLUG_X + 4.47, SOCK - 6.85, SOCK + 0.45, PLUG_Z + s * ZT - 1.605, PLUG_Z + s * ZT + 1.605)],
+    [`plug_${s < 0 ? 'lo' : 'hi'}`, box(PLUG_X - 6.2, PLUG_X + 6.2, SOCK, SOCK + 20, PLUG_Z + s * ZT - 3.45, PLUG_Z + s * ZT + 3.45)],
+  ])),
   sw1: U(box(BTN[0] - 3, BTN[0] + 3, BTN[1] - 3, BTN[1] + 3, BOARD_TOP, BOARD_TOP + 3.5), cyl(1.75, BTN[0], BTN[1], BOARD_TOP, BTN_TOP)),
   leds: U(...LEDS.map(([x, y, z]) => U(cyl(1.9, x, y, BOARD_TOP, BOARD_TOP + 1), cyl(1.5, x, y, BOARD_TOP, z)))),
 };
@@ -219,7 +230,7 @@ info.interference_mm3 = report;
 
 // docs/revd-diy/shell.json for the design page (rev C format, plus the button cap and where it goes)
 if (!process.argv[2]) fs.writeFileSync(path.join(repo, 'docs/revd-diy/shell.json'), JSON.stringify({
-  note: `Twindesk rev D DIY case (DRAFT, caliper check pending): binary STL files from hardware/shell (build_shell_revd_diy.mjs), base64. ` +
+  note: `Twindesk rev D DIY case (DRAFT, DevKitC caliper check pending): binary STL files from hardware/shell (build_shell_revd_diy.mjs), base64. ` +
     `Cover is in print orientation (top face down): flip it about X and lift it by top (${TOP.toFixed(1)} mm) to assemble. ` +
     `Button cap is in print orientation (upright, bottom at z 0, centred on x/y 0): move it to button_at to assemble.`,
   base: written.base.toString('base64'),
