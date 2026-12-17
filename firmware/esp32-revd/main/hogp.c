@@ -209,7 +209,7 @@ typedef struct {
     int64_t q_win_start;
     bool abs_pending;       // newest absolute position, waiting for room in the TX queue
     uint8_t abs_rep[7];
-    // smoothing (s_smooth_ms > 0): the pointer timeline (ptr_track.h), of absolute positions or of
+    // smoothing (s_smooth_ms > 0, relative pointer only): the pointer timeline (ptr_track.h) of the
     // relative moves summed up. starved = ran dry while moving, bridged = kept moving through it.
     ptr_track_t trk;
     bool rel_mode;                   // the last pointer report was relative
@@ -237,7 +237,11 @@ typedef struct {
    the held reports at once: the timeline keeps the pointer moving through that, easing off, and
    never steps it back when the burst arrives (ptr_track.c). Relative moves get the same: summed
    into a position, smoothed, and sent as the difference, one report per link event.
-   Clicks, wheel and pan go out at once, at the position on screen. 0 = off (newest position only). */
+   Clicks, wheel and pan go out at once, at the position on screen. 0 = off (newest position only).
+   The absolute pointer is never smoothed: each position goes out as soon as the link has room, a
+   newer one replacing one still waiting. Smoothed, a Mac on the absolute pointer moved jerkily (bench
+   2026-12-16: ~1 send a second missed its link event and the next step doubled, and the timeline slowed
+   over the mouse's late reports, ~0.6 a second); unsmoothed it moves smoothly. */
 static volatile int s_smooth_ms = 20;  // bridges most late mouse reports; 12 left Mac bursts (D0 = off)
 
 static host_t s_host[HOGP_HOSTS];
@@ -1092,56 +1096,7 @@ static void ptr_host(int host, int64_t now) {
         if (j != host) ptr_track_settle(&s_host[j].trk, now);
 }
 
-static void abs_smooth_in(int host, uint8_t buttons, uint16_t x, uint16_t y, int8_t wheel, int8_t pan) {
-    int64_t now = esp_timer_get_time();
-    uint8_t r[7];
-    xSemaphoreTake(s_lock, portMAX_DELAY);
-    host_t *h = &s_host[host];
-    if (!h->used || !h->enc) {
-        xSemaphoreGive(s_lock);
-        return;
-    }
-    ptr_host(host, now);
-    // A fresh timeline (first absolute report, or the pointer was relative until now: entering this
-    // PC, placing the cursor at the entry edge) is a jump: it goes out at once, not via the smoothing,
-    // which the next relative report would wipe before it was sent.
-    bool fresh = h->rel_mode || !h->trk.absolute || !h->trk.n;
-    if (h->rel_mode || !h->trk.absolute) {
-        h->rel_mode = false;
-        rel_reset(h, true);
-    }
-    h->push_ok = true;
-    h->push_left = 0;  // a new entry: what was left of the last push is not wanted any more
-    h->push_t0 = 0;
-    ptr_track_in(&h->trk, now, x, y);
-    bool now_out = fresh || buttons != h->buttons || wheel || pan;
-    h->buttons = buttons;
-    if (now_out) {
-        uint16_t ox = h->trk.out_valid && !fresh ? (uint16_t)h->trk.out_x : x;
-        uint16_t oy = h->trk.out_valid && !fresh ? (uint16_t)h->trk.out_y : y;
-        r[0] = buttons; r[1] = (uint8_t)ox; r[2] = (uint8_t)(ox >> 8); r[3] = (uint8_t)oy; r[4] = (uint8_t)(oy >> 8);
-        r[5] = (uint8_t)wheel; r[6] = (uint8_t)pan;
-    }
-    xSemaphoreGive(s_lock);
-    if (now_out) notify_h(host, abs_h[A_IN], r, sizeof(r));
-}
-
-// abs_task, every 2 ms: once the queue is empty, send the position s_smooth_ms ago.
-// One position per link event, at an even pace: a timer at exactly the link interval (below) calls
-// this. Waiting for the queue to empty instead sent only every 2-4 events at uneven times (~34/s on
-// Linux's 7.5 ms link, ~40/s on the Mac's 15 ms one; felt jumpy), and a single packet in flight
-// never shows in the free-buffer count, so acknowledgements can't be used to pace either.
-static bool abs_smooth_out(host_t *h, int64_t now, uint8_t r[7]) {
-    if (!h->used || !h->enc || h->rel_mode || !move_room(h)) return false;
-    int32_t px, py;
-    if (!ptr_track_out(&h->trk, now, (int64_t)s_smooth_ms * 1000, &px, &py)) return false;
-    uint16_t x = (uint16_t)px, y = (uint16_t)py;  // the timeline keeps them within 0..PT_ABS_MAX
-    r[0] = h->buttons; r[1] = (uint8_t)x; r[2] = (uint8_t)(x >> 8); r[3] = (uint8_t)y; r[4] = (uint8_t)(y >> 8);
-    r[5] = r[6] = 0;
-    return true;
-}
-
-// The same for relative: the next step from what has gone out towards the smoothed sum (at most
+// Relative: the next step from what has gone out towards the smoothed sum (at most
 // +-32767 per axis, the rest next time). Counted as sent only once the stack takes it (pace_cb).
 static bool rel_smooth_out(host_t *h, int64_t now, uint8_t r[REL_LEN]) {
     if (!h->used || !h->enc || !h->rel_mode || h->push_left) return false;  // the entry push goes first
@@ -1169,13 +1124,21 @@ void hogp_smooth(int ms) {
 void hogp_abs(int host, uint8_t buttons, uint16_t x, uint16_t y, int8_t wheel, int8_t pan) {
     uint8_t r[7] = {buttons, (uint8_t)x, (uint8_t)(x >> 8), (uint8_t)y, (uint8_t)(y >> 8), (uint8_t)wheel, (uint8_t)pan};
     if (host < 0 || host >= HOGP_HOSTS) return;
-    if (s_smooth_ms > 0) {
-        abs_smooth_in(host, buttons, x, y, wheel, pan);
-        return;
-    }
+    int64_t now = esp_timer_get_time();
     xSemaphoreTake(s_lock, portMAX_DELAY);
     host_t *h = &s_host[host];
     bool ok = h->used && h->enc;
+    if (ok) {
+        ptr_host(host, now);
+        if (h->rel_mode) {  // the pointer was relative until now: its timeline ends here
+            h->rel_mode = false;
+            rel_reset(h, true);
+        }
+        h->push_ok = true;  // entering a relative PC: the pushes after this placement are the entry push
+        h->push_left = 0;   // a new entry: what was left of the last push is not wanted any more
+        h->push_t0 = 0;
+        h->buttons = buttons;
+    }
     bool room = ok && !h->congested && queue_empty(h);
     bool plain = !wheel && !pan && (!h->abs_pending || abs_plain(h->abs_rep, buttons));
     if (ok && plain && (!room || h->abs_pending)) {
@@ -1272,13 +1235,9 @@ static void pace_cb(void *arg) {
     int64_t now = esp_timer_get_time();
     bool rel = h->rel_mode;
     uint32_t gen = h->rel_gen;
-    bool send = s_smooth_ms > 0 && (rel ? rel_smooth_out(h, now, r) : abs_smooth_out(h, now, r));
+    bool send = s_smooth_ms > 0 && rel && rel_smooth_out(h, now, r);
     xSemaphoreGive(s_lock);
     if (!send) return;
-    if (!rel) {
-        notify_h(i, abs_h[A_IN], r, 7);
-        return;
-    }
     if (!notify_h(i, hid_h[H_REL], r, REL_LEN)) return;  // refused: the same move goes out next time
     xSemaphoreTake(s_lock, portMAX_DELAY);
     if (h->rel_mode && h->rel_gen == gen) {
@@ -1358,9 +1317,7 @@ static void abs_task(void *arg) {
             xSemaphoreTake(s_lock, portMAX_DELAY);
             host_t *h = &s_host[i];
             if (h->abs_pending && (!h->used || !h->enc)) h->abs_pending = false;
-            if (s_smooth_ms > 0) {
-                send = false;  // the pacing timer sends
-            } else if (h->abs_pending && !h->congested && queue_empty(h)) {
+            if (h->abs_pending && !h->congested && queue_empty(h)) {
                 memcpy(r, h->abs_rep, sizeof(r));
                 h->abs_pending = false;
                 send = true;
@@ -1476,8 +1433,10 @@ void hogp_status(void) {
                bda_str(copy[i].bda, a), copy[i].conn_id, copy[i].enc ? "encrypted" : "NOT encrypted",
                copy[i].interval * 1.25f, (unsigned long)copy[i].sent, (unsigned long)copy[i].failed,
                (unsigned long)copy[i].merged, (unsigned long)copy[i].congestions);
-        printf("    smoothing %d ms (%s): ran dry %lu times while moving, bridged %lu, mouse gap %.1f ms, TX free %d of %d\n",
-               s_smooth_ms, copy[i].rel_mode ? "relative" : "absolute", (unsigned long)copy[i].trk.starved,
+        if (!copy[i].rel_mode) printf("    absolute pointer: not smoothed; TX free %d of %d\n",
+                                     esp_ble_get_cur_sendable_packets_num(copy[i].conn_id), copy[i].q_max);
+        else printf("    smoothing %d ms (relative): ran dry %lu times while moving, bridged %lu, mouse gap %.1f ms, TX free %d of %d\n",
+               s_smooth_ms, (unsigned long)copy[i].trk.starved,
                (unsigned long)copy[i].trk.bridged, copy[i].trk.gap_est / 1000.0f,
                esp_ble_get_cur_sendable_packets_num(copy[i].conn_id), copy[i].q_max);
     }

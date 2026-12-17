@@ -239,7 +239,7 @@ static void help(void) {
            "  N!      back to a new switch's PC settings (OS, side, screens, pointer); pairings stay\n"
            "  Y<pc> us|de  that PC's keyboard layout, for what Right Ctrl + S types\n"
            "  u       set up the active PC: its helper's install command, or the setup page (= Right Ctrl + S)\n"
-           "  D<ms>   pointer smoothing on the C3 (20 = default, 0 = off; until it restarts)\n",
+           "  D<ms>   relative pointer smoothing on the C3 (20 = default, 0 = off; until it restarts)\n",
            s_active + 1, devices_count());
 }
 
