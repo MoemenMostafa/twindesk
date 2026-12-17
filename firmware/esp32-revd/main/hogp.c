@@ -1100,7 +1100,15 @@ static void ptr_host(int host, int64_t now) {
 // +-32767 per axis, the rest next time). Counted as sent only once the stack takes it (pace_cb).
 static bool rel_smooth_out(host_t *h, int64_t now, uint8_t r[REL_LEN]) {
     if (!h->used || !h->enc || !h->rel_mode || h->push_left) return false;  // the entry push goes first
-    if (!move_room(h)) return false;
+    // Nothing of ours may still be waiting: a move queued behind a waiting one leaves in the same
+    // connection event, and the PC gets the two ~0 ms apart. Linux's acceleration reads such a pair
+    // as a speed spike and throws the second move far (bench 2026-12-17: 21 % of moves came in pairs
+    // after skipped events, felt "low res"). Held instead, the movement goes out in the next report,
+    // one bigger move after the gap: the right speed.
+    if (h->congested || !queue_empty(h)) {
+        h->held++;
+        return false;
+    }
     int32_t x = h->rel_sent_x, y = h->rel_sent_y;
     ptr_track_out(&h->trk, now, (int64_t)s_smooth_ms * 1000, &x, &y);
     int32_t sx = h->rel_sent_x, sy = h->rel_sent_y;
