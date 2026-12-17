@@ -327,15 +327,15 @@ class TrayMenu(unittest.TestCase):
         h = self._menu_helper()
         h._menu_action("left")
         self.assertEqual(th.load_side(h.conf), "left")
-        self.assertEqual(h.switch.sent, ["helper dev", "os linux", "speed 0", "screen 1920x1080", "other left",
-                                         "layout us"])
+        self.assertEqual(h.switch.sent, ["helper dev", "os linux", "speed 0", "screen 1920x1080", "pointer abs",
+                                         "other left", "layout us"])
         self.assertEqual(h.tray.shown[-1], ("dev", "Connected: PC 1 · 1920×1080, 1 screen", "left"))
 
     def test_send_now_sends_the_full_set_again(self):
         h = self._menu_helper()
         h._menu_action("send")
         self.assertEqual(h.switch.sent, h.last_sent)
-        self.assertEqual(len(h.switch.sent), 5)
+        self.assertEqual(len(h.switch.sent), 6)
 
     def test_quit_stops_the_loop(self):
         h = self._menu_helper()
