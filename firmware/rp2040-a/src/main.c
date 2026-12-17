@@ -288,7 +288,7 @@ static void handle_esp_frame(const km_frame_t *f) {
         if (f->len >= 8) km_core_kbd(p[0], p[1], &p[2], now);
         break;
     case KM_T_MOUSE:
-        if (f->len >= 8) km_core_mouse(p[0], p[1], km_get16s(&p[2]), km_get16s(&p[4]), (int8_t)p[6], (int8_t)p[7]);
+        if (f->len >= 8) km_core_mouse(p[0], p[1], km_get16s(&p[2]), km_get16s(&p[4]), (int8_t)p[6], (int8_t)p[7], now);
         break;
     case KM_T_CONSUMER:
         if (f->len >= 3) km_core_consumer(p[0], km_get16u(&p[1]));
@@ -392,7 +392,7 @@ void tuh_hid_report_received_cb(uint8_t dev_addr, uint8_t instance, uint8_t cons
             uint8_t src = src_id(dev_addr, instance);
             uint32_t now = to_ms_since_boot(get_absolute_time());
             if (r.has_kbd) km_core_kbd(src, r.mods, r.keys, now);
-            if (r.has_mouse) km_core_mouse(src, r.buttons, r.dx, r.dy, r.wheel, r.pan);
+            if (r.has_mouse) km_core_mouse(src, r.buttons, r.dx, r.dy, r.wheel, r.pan, now);
             if (r.has_consumer) km_core_consumer(src, r.consumer);
         }
     }

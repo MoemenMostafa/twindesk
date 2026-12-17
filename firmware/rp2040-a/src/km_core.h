@@ -21,6 +21,7 @@ typedef struct {
     float speed;           // pixels per mouse count at slow speed
     float accel;           // 0 = none; larger values speed up fast movements
     uint16_t push_px;      // how far past the edge you must push before switching
+    uint16_t hold_ms;      // the cursor first rests this long at the edge: pushing before that doesn't count
     uint16_t tap_ms;       // double-tap window for Right Ctrl
 } km_layout_t;
 
@@ -55,7 +56,10 @@ void km_core_begin(uint8_t pc);                        // power-up: no PC connec
 void km_core_set_ready(uint8_t pc, bool ready);
 
 void km_core_kbd(uint8_t src, uint8_t mods, const uint8_t keys[6], uint32_t now_ms);
-void km_core_mouse(uint8_t src, uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel, int8_t pan);
+// A move that reaches the edge stops there, however fast: what it would have gone past is dropped.
+// Crossing takes a push of push_px once the cursor has rested hold_ms at the edge (entering a PC
+// counts as reaching its entry edge), so the edge can be used (a scrollbar, a window corner).
+void km_core_mouse(uint8_t src, uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel, int8_t pan, uint32_t now_ms);
 void km_core_consumer(uint8_t src, uint16_t usage);
 void km_core_src_gone(uint8_t src);
 void km_core_pc_leds(uint8_t pc, uint8_t leds);       // LED state a PC sent to its keyboard
@@ -65,6 +69,8 @@ void km_core_toggle(void);
 void km_core_set_game(bool on);
 void km_core_set_screen(uint8_t pc, uint16_t w, uint16_t h);  // whole desktop of that PC, in its cursor units
 void km_core_set_side(int8_t pc2_side);                // +1, -1, or 0 = learn it from the next push
+void km_core_set_edge(uint16_t hold_ms, uint16_t push_px);  // how the shared edge holds the cursor (km_layout_t)
+void km_core_get_edge(uint16_t *hold_ms, uint16_t *push_px);
 
 uint8_t km_core_active(void);
 bool km_core_game(void);

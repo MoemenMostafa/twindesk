@@ -285,6 +285,19 @@ void km_glue_print(void) {
 bool km_glue_cmd(const char *line) {
     char c = line[0];
     const char *a = line + 1;
+    if (c == 'E') {  // E<ms> [px]: how long the cursor rests at the shared edge, and the push after that
+        int ms, px;
+        uint16_t h, p;
+        xSemaphoreTake(s_km, portMAX_DELAY);
+        km_core_get_edge(&h, &p);
+        int n = sscanf(a, "%d %d", &ms, &px);
+        if (n >= 1 && ms >= 0 && ms <= 2000) h = (uint16_t)ms;
+        if (n >= 2 && px >= 0 && px <= 500) p = (uint16_t)px;
+        km_core_set_edge(h, p);
+        xSemaphoreGive(s_km);
+        printf("edge: the cursor rests %u ms at the edge, then a push of %u px crosses (until restart)\n", h, p);
+        return true;
+    }
     if (c == 'D') {  // D<ms>: pointer smoothing on the C3, 0 = off
         int ms;
         if (sscanf(a, "%d", &ms) == 1) hogp_smooth(ms);
@@ -684,7 +697,7 @@ void link_send(uint8_t type, const void *payload, uint8_t len) {
             s_raw_dx = dx;
             s_raw_dy = dy;
             if (!km_core_game()) ptr_scale(&dx, &dy);
-            km_core_mouse(p[0], p[1], dx, dy, (int8_t)p[6], (int8_t)p[7]);
+            km_core_mouse(p[0], p[1], dx, dy, (int8_t)p[6], (int8_t)p[7], now);
         }
         break;
     case KM_T_CONSUMER:

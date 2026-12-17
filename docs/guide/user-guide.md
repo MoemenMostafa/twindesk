@@ -358,8 +358,10 @@ PC 2 saying "Other PC is on the left".
 
 ### Switching at the screen edge
 
-1. Move the pointer to the edge of the screen that faces the other PC.
-2. Push a little further, about 24 pixels past the edge.
+1. Move the pointer to the edge of the screen that faces the other PC. It stops there, however fast
+   you move, so you can still use things at the edge, such as a scrollbar.
+2. Push a little further, about 24 pixels past the edge. Pushes in the first moment (0.08 s) after
+   the pointer reaches the edge don't count, so keeping on pushing also works.
 3. The pointer appears on the other PC, at the same height, and the keyboard goes with it.
 
 The first time, the switch does not know which side the other PC is on. Then a push past the left or
