@@ -20,6 +20,9 @@ const km_layout_t KM_LAYOUT_DEFAULT = {
     .speed = 1.0f,
     .accel = 0.6f,
     .push_px = 24,
+    // Without it a brisk move crossed the moment it reached the edge: one mouse report there moves
+    // ~40 px, more than push_px, and the leftover of that move counted as the push (bench 2026-12-17).
+    .hold_ms = 80,
     .tap_ms = 400,
 };
 
@@ -40,6 +43,8 @@ static struct {
     bool game, locked;
     float x, y;            // cursor on the active screen, in pixels
     float overshoot;       // how far the cursor has been pushed past the shared edge
+    uint32_t now_ms;       // time of the mouse report being handled
+    uint32_t edge_ms;      // when the cursor came to rest at the shared edge
     uint8_t leds[2];
 
     // what the active PC was last sent
@@ -167,6 +172,7 @@ static void do_switch(uint8_t pc, float new_x, float new_y) {
     s.x = new_x;
     s.y = new_y;
     s.overshoot = 0;
+    s.edge_ms = s.now_ms;  // the entry edge is the way back: it waits like any edge just reached
     if (s.out.on_switch) s.out.on_switch(pc);
     if (s.out.set_keyboard_leds) s.out.set_keyboard_leds(s.leds[pc]);
     if (!s.game) send_pointer(0, 0, 0); // place the cursor right away
@@ -218,6 +224,16 @@ void km_core_set_screen(uint8_t pc, uint16_t w, uint16_t h) {
         if (s.x > w - 1) s.x = w - 1;
         if (s.y > h - 1) s.y = h - 1;
     }
+}
+
+void km_core_set_edge(uint16_t hold_ms, uint16_t push_px) {
+    s.lay.hold_ms = hold_ms;
+    s.lay.push_px = push_px;
+}
+
+void km_core_get_edge(uint16_t *hold_ms, uint16_t *push_px) {
+    *hold_ms = s.lay.hold_ms;
+    *push_px = s.lay.push_px;
 }
 
 void km_core_set_side(int8_t pc2_side) { s.lay.pc2_side = pc2_side < 0 ? -1 : pc2_side > 0 ? +1 : 0; }
@@ -275,7 +291,7 @@ void km_core_kbd(uint8_t src, uint8_t mods, const uint8_t keys[6], uint32_t now_
 
 static int8_t clamp8(int32_t v) { return (int8_t)(v < -127 ? -127 : (v > 127 ? 127 : v)); }
 
-void km_core_mouse(uint8_t src, uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel, int8_t pan) {
+void km_core_mouse(uint8_t src, uint8_t buttons, int16_t dx, int16_t dy, int8_t wheel, int8_t pan, uint32_t now_ms) {
     src_t *p = find_src(src, true);
     if (!p) return;
     p->buttons = buttons;
@@ -306,9 +322,12 @@ void km_core_mouse(uint8_t src, uint8_t buttons, int16_t dx, int16_t dy, int8_t 
     if (!toward) toward = nx < 0 ? -1 : +1;
     float edge = toward > 0 ? w - 1 : 0;
     float past = toward > 0 ? nx - edge : edge - nx;
+    bool resting = s.x == edge;  // already at that edge before this move
+    s.now_ms = now_ms;
 
     if (past > 0) {
-        s.overshoot += past;
+        if (!resting) s.overshoot = 0;  // arriving: the rest of this move is dropped
+        else if ((uint32_t)(now_ms - s.edge_ms) >= s.lay.hold_ms) s.overshoot += past;
         uint8_t other = s.active ^ 1;
         bool can = !s.locked && all == 0 && s.ready[other];
         if (can && s.overshoot >= s.lay.push_px) {
@@ -328,6 +347,7 @@ void km_core_mouse(uint8_t src, uint8_t buttons, int16_t dx, int16_t dy, int8_t 
     }
     if (nx < 0) nx = 0;
     if (nx > w - 1) nx = w - 1;
+    if (nx == edge && !resting) s.edge_ms = now_ms;  // just reached it: rests there first
     s.x = nx;
     send_pointer(all, wheel, pan);
     s.sent_buttons = all;

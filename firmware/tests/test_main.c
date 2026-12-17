@@ -109,6 +109,9 @@ static void test_parser(void) {
 }
 
 /* ---------------- switching logic ---------------- */
+// Mouse reports a second apart: the cursor has always rested at an edge long enough (hold_ms)
+static uint32_t T(void) { static uint32_t t; return t += 1000; }
+
 static struct { int kbd, abs, rel, sw; uint8_t pc, mods, keys[6], buttons; uint16_t x, y; int act; } o;
 static void o_kbd(uint8_t pc, uint8_t mods, const uint8_t keys[6]) { o.kbd++; o.pc = pc; o.mods = mods; memcpy(o.keys, keys, 6); }
 static void o_abs(uint8_t pc, uint8_t b, uint16_t x, uint16_t y, int8_t w, int8_t p) { (void)w; (void)p; o.abs++; o.pc = pc; o.buttons = b; o.x = x; o.y = y; }
@@ -126,16 +129,16 @@ static void test_core(void) {
     float x, y;
 
     // cursor starts centred on PC 1 (2560x1440); move to y = 360 (25%) and to the right edge
-    km_core_mouse(0x81, 0, 0, -360, 0, 0);
+    km_core_mouse(0x81, 0, 0, -360, 0, 0, T());
     km_core_cursor(&x, &y);
     CHECK(fabsf(y - 359.5f) < 0.6f);
-    km_core_mouse(0x81, 0, 1279, 0, 0, 0);
+    km_core_mouse(0x81, 0, 1279, 0, 0, 0, T());
     CHECK(km_core_active() == KM_PC1);
-    km_core_mouse(0x81, 0, 10, 0, 0, 0);       // 10 px past: not enough
+    km_core_mouse(0x81, 0, 10, 0, 0, 0, T());       // 10 px past: not enough
     CHECK(km_core_active() == KM_PC1);
-    km_core_mouse(0x81, 0x01, 15, 0, 0, 0);    // enough, but the left button is held
+    km_core_mouse(0x81, 0x01, 15, 0, 0, 0, T());    // enough, but the left button is held
     CHECK(km_core_active() == KM_PC1);
-    km_core_mouse(0x81, 0, 15, 0, 0, 0);       // released: switches
+    km_core_mouse(0x81, 0, 15, 0, 0, 0, T());       // released: switches
     CHECK(km_core_active() == KM_PC2);
     CHECK(o.sw == 1);
     km_core_cursor(&x, &y);
@@ -144,7 +147,7 @@ static void test_core(void) {
     CHECK(o.pc == KM_PC2 && o.x == 0);
 
     // pushing back left past PC 2's left edge returns to PC 1 at its right edge
-    km_core_mouse(0x81, 0, -25, 0, 0, 0);
+    km_core_mouse(0x81, 0, -25, 0, 0, 0, T());
     CHECK(km_core_active() == KM_PC1);
     km_core_cursor(&x, &y);
     CHECK(x == 2559);
@@ -154,7 +157,7 @@ static void test_core(void) {
     km_core_kbd(0x02, 0, sl, 1000);
     km_core_kbd(0x02, 0, none, 1050);
     CHECK(km_core_locked());
-    km_core_mouse(0x81, 0, 200, 0, 0, 0);
+    km_core_mouse(0x81, 0, 200, 0, 0, 0, T());
     CHECK(km_core_active() == KM_PC1);
     km_core_kbd(0x02, 0, sl, 1100);
     km_core_kbd(0x02, 0, none, 1150);
@@ -215,15 +218,15 @@ static void test_core(void) {
     // game mode sends relative movement and never switches
     km_core_set_game(true);
     int before = o.rel;
-    km_core_mouse(0x81, 0, 500, 0, 0, 0);
+    km_core_mouse(0x81, 0, 500, 0, 0, 0, T());
     CHECK(o.rel - before == 4);                  // 500 split into 127-sized chunks
     CHECK(km_core_active() == KM_PC1);
     km_core_set_game(false);
 
     // a PC that isn't connected is never switched to
     km_core_set_ready(KM_PC2, false);
-    km_core_mouse(0x81, 0, 5000, 0, 0, 0);
-    km_core_mouse(0x81, 0, 50, 0, 0, 0);
+    km_core_mouse(0x81, 0, 5000, 0, 0, 0, T());
+    km_core_mouse(0x81, 0, 50, 0, 0, 0, T());
     CHECK(km_core_active() == KM_PC1);
 }
 
@@ -244,39 +247,41 @@ static void test_side_learning(void) {
     float x, y;
 
     // dragging past the left edge (button held): no switch, nothing learned
-    km_core_mouse(0x81, 0x01, -1300, 0, 0, 0);
-    km_core_mouse(0x81, 0x01, -30, 0, 0, 0);
+    km_core_mouse(0x81, 0x01, -1300, 0, 0, 0, T());
+    km_core_mouse(0x81, 0x01, -30, 0, 0, 0, T());
     CHECK(km_core_active() == KM_PC1);
     CHECK(learned_calls == 0);
 
     // PC 1 pushed past its left edge: PC 2 is to the left, learned once
-    km_core_mouse(0x81, 0, -30, 0, 0, 0);
+    km_core_mouse(0x81, 0, -30, 0, 0, 0, T());
     CHECK(km_core_active() == KM_PC2);
     CHECK(learned_calls == 1 && learned_side == -1);
     km_core_cursor(&x, &y);
     CHECK(x == lay.w[KM_PC2] - 1);             // entered PC 2 at its right edge, facing PC 1
 
     // PC 2's left edge now leads nowhere
-    km_core_mouse(0x81, 0, -3000, 0, 0, 0);
-    km_core_mouse(0x81, 0, -30, 0, 0, 0);
+    km_core_mouse(0x81, 0, -3000, 0, 0, 0, T());
+    km_core_mouse(0x81, 0, -30, 0, 0, 0, T());
     CHECK(km_core_active() == KM_PC2);
     // its right edge goes back to PC 1, entering at PC 1's left edge
-    km_core_mouse(0x81, 0, 3000, 0, 0, 0);
+    km_core_mouse(0x81, 0, 3000, 0, 0, 0, T());
+    CHECK(km_core_active() == KM_PC2);         // a fast move stops at the edge first
+    km_core_mouse(0x81, 0, 30, 0, 0, 0, T());
     CHECK(km_core_active() == KM_PC1);
     km_core_cursor(&x, &y);
     CHECK(x == 0);
     CHECK(learned_calls == 1);
 
     // and PC 1's right edge leads nowhere now
-    km_core_mouse(0x81, 0, 3000, 0, 0, 0);
-    km_core_mouse(0x81, 0, 30, 0, 0, 0);
+    km_core_mouse(0x81, 0, 3000, 0, 0, 0, T());
+    km_core_mouse(0x81, 0, 30, 0, 0, 0, T());
     CHECK(km_core_active() == KM_PC1);
 
     // unknown again, starting on PC 2: its right edge crossed means PC 1 is right of PC 2
     km_core_set_side(0);
     km_core_switch(KM_PC2);
-    km_core_mouse(0x81, 0, 3000, 0, 0, 0);
-    km_core_mouse(0x81, 0, 30, 0, 0, 0);
+    km_core_mouse(0x81, 0, 3000, 0, 0, 0, T());
+    km_core_mouse(0x81, 0, 30, 0, 0, 0, T());
     CHECK(km_core_active() == KM_PC1);
     CHECK(learned_calls == 2 && learned_side == -1);
 
@@ -284,12 +289,80 @@ static void test_side_learning(void) {
     km_core_set_side(0);
     km_core_switch(KM_PC1);
     km_core_cursor(&x, &y);
-    km_core_mouse(0x81, 0, (int16_t)(2559 - x), 0, 0, 0);
-    km_core_mouse(0x81, 0, 15, 0, 0, 0);       // 15 past the right edge
-    km_core_mouse(0x81, 0, -2559, 0, 0, 0);
-    km_core_mouse(0x81, 0, -10, 0, 0, 0);      // 10 past the left: 15 + 10 would be enough
+    km_core_mouse(0x81, 0, (int16_t)(2559 - x), 0, 0, 0, T());
+    km_core_mouse(0x81, 0, 15, 0, 0, 0, T());       // 15 past the right edge
+    km_core_mouse(0x81, 0, -2559, 0, 0, 0, T());
+    km_core_mouse(0x81, 0, -10, 0, 0, 0, T());      // 10 past the left: 15 + 10 would be enough
     CHECK(km_core_active() == KM_PC1);
     CHECK(learned_calls == 2);
+}
+
+/* ---------------- the cursor stops at the edge before it crosses ---------------- */
+static void test_edge_stop(void) {
+    km_layout_t lay = KM_LAYOUT_DEFAULT;
+    lay.accel = 0; lay.speed = 1; lay.push_px = 20; lay.hold_ms = 150;
+    km_out_t out = {.send_kbd = o_kbd, .send_abs = o_abs, .send_rel = o_rel, .on_switch = o_sw, .on_action = o_act};
+    km_core_init(&lay, &out);
+    memset(&o, 0, sizeof o);
+    float x, y;
+
+    // a fast move that would end 300 px past PC 1's right edge stops at the edge
+    km_core_mouse(0x81, 0, 1580, 0, 0, 0, 1000);
+    CHECK(km_core_active() == KM_PC1);
+    km_core_cursor(&x, &y);
+    CHECK(x == 2559);
+    // the same flick going on: pushes within 150 ms of reaching the edge don't count
+    km_core_mouse(0x81, 0, 40, 0, 0, 0, 1008);
+    km_core_mouse(0x81, 0, 40, 0, 0, 0, 1140);
+    CHECK(km_core_active() == KM_PC1);
+    // after resting there 150 ms, a push of 20 px crosses
+    km_core_mouse(0x81, 0, 10, 0, 0, 0, 1150);
+    CHECK(km_core_active() == KM_PC1);
+    km_core_mouse(0x81, 0, 10, 0, 0, 0, 1158);
+    CHECK(km_core_active() == KM_PC2);
+
+    // entering a PC counts as reaching its entry edge: pushing straight back waits too
+    km_core_mouse(0x81, 0, -40, 0, 0, 0, 1166);
+    CHECK(km_core_active() == KM_PC2);
+    km_core_cursor(&x, &y);
+    CHECK(x == 0);
+    km_core_mouse(0x81, 0, -25, 0, 0, 0, 1310);
+    CHECK(km_core_active() == KM_PC1);
+
+    // landing exactly on the edge also starts the wait
+    km_core_mouse(0x81, 0, -100, 0, 0, 0, 1400);
+    km_core_mouse(0x81, 0, 100, 0, 0, 0, 1410);
+    km_core_cursor(&x, &y);
+    CHECK(x == 2559);
+    km_core_mouse(0x81, 0, 30, 0, 0, 0, 1420);
+    CHECK(km_core_active() == KM_PC1);
+    // leaving the edge and coming back starts it again
+    km_core_mouse(0x81, 0, -5, 0, 0, 0, 1600);
+    km_core_mouse(0x81, 0, 50, 0, 0, 0, 1608);
+    km_core_mouse(0x81, 0, 30, 0, 0, 0, 1616);
+    CHECK(km_core_active() == KM_PC1);
+    km_core_mouse(0x81, 0, 30, 0, 0, 0, 1760);
+    CHECK(km_core_active() == KM_PC2);
+
+    // set at run time: with no rest, the next push after arriving crosses
+    km_core_init(&lay, &out);
+    km_core_set_edge(0, 20);
+    uint16_t hm, pp;
+    km_core_get_edge(&hm, &pp);
+    CHECK(hm == 0 && pp == 20);
+    km_core_mouse(0x81, 0, 1580, 0, 0, 0, 5000);
+    CHECK(km_core_active() == KM_PC1);         // still stops on arrival
+    km_core_mouse(0x81, 0, 20, 0, 0, 0, 5008);
+    CHECK(km_core_active() == KM_PC2);
+    km_core_set_edge(150, 20);
+
+    // the millisecond clock wrapping around changes nothing
+    km_core_init(&lay, &out);
+    km_core_mouse(0x81, 0, 1300, 0, 0, 0, 0xFFFFFFF0u);
+    km_core_mouse(0x81, 0, 30, 0, 0, 0, 0x80);     // 144 ms later
+    CHECK(km_core_active() == KM_PC1);
+    km_core_mouse(0x81, 0, 30, 0, 0, 0, 0xA0);     // 176 ms later
+    CHECK(km_core_active() == KM_PC2);
 }
 
 /* ---------------- which PC is active while PCs come and go ---------------- */
@@ -347,6 +420,7 @@ int main(void) {
     test_parser();
     test_core();
     test_side_learning();
+    test_edge_stop();
     test_ready();
     printf("%d checks, %d failed\n", checks, fails);
     return fails ? 1 : 0;
