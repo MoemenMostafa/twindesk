@@ -9,10 +9,33 @@ enum TwindeskApp {
     static func main() {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        quitOtherCopies()
         let controller = MenuController()
         withExtendedLifetime(controller) {
             controller.start()
             app.run()
+        }
+    }
+}
+
+/// One Twindesk at a time, and the newest wins. An update (install.sh) replaces the app and starts the
+/// new copy with `open -n`; the old copy may still be running (on 0.2.1 the installer's pkill left it
+/// running and `open` only brought it forward). So at start, every other running Twindesk is told to
+/// quit (SIGTERM: no Apple event, so no Automation prompt) and killed if it is still there after 2 s.
+func quitOtherCopies() {
+    guard let id = Bundle.main.bundleIdentifier else { return }
+    let me = ProcessInfo.processInfo.processIdentifier
+    let others = NSRunningApplication.runningApplications(withBundleIdentifier: id)
+        .filter { $0.processIdentifier != me }
+    guard !others.isEmpty else { return }
+    for other in others {
+        twindeskLog("another Twindesk (pid \(other.processIdentifier)) is running: asking it to quit")
+        kill(other.processIdentifier, SIGTERM)
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+        for other in others where !other.isTerminated {
+            twindeskLog("Twindesk pid \(other.processIdentifier) did not quit: stopping it")
+            other.forceTerminate()
         }
     }
 }

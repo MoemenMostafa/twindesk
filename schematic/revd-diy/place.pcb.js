@@ -5,7 +5,8 @@
 //   drc: true runs the PCB editor's DRC and counts ratlines; gerber: '/abs/....zip' exports the Gerbers;
 //   renders: '/abs/dir' saves top.png and bottom.png of the canvas.
 // Safe to re-run: it deletes its own tracks, vias, pours, regions, outline, cut-out, holes and texts first.
-// DRAFT: the header geometry below is from the makers' drawings; the owner's caliper check is pending.
+// DRAFT: the header geometry below is from the makers' drawings. C3-Zero: no caliper check (owner, 2026-12-16): XY from
+//   Waveshare's drawing, heights from a 3D model (below). DevKitC: caliper check pending.
 //
 // Units: mm in this file, origin at the board's bottom-left corner, +y towards the back edge.
 // EasyEDA works in mil with y up; mil() converts.
@@ -15,10 +16,18 @@
 //   pin 1 1.30 mm from the antenna-end PCB edge, antenna 6.04 mm past that edge. Antenna points -x (left edge).
 // C3-Zero (netlist.js header, Waveshare drawing ESP32-C3-Zero_02.jpg): pitch 2.54, rows 15.24 apart,
 //   PCB 18.00 x 23.50, pin 1 1.59 mm from the USB-C end. USB-C points +y (back edge), antenna end points -y.
-//   USB-C face past the C3-Zero PCB end: 1.7 mm, read off Waveshare's drawing by pixel scale (18.00 mm = 526 px):
-//   shell top at y 104 px, PCB edge at y 155 px, 28.94 px/mm -> 1.76 mm. Drawing has no heights.
-//   BOOT button centre 3.8 mm from the pins 1-9 edge, 10.8 mm from the USB-C end (same pixel scale).
-// USB-C 1.5 mm past the carrier edge, as rev C's sockets.
+//   Drawing has no heights. Two community 3D models the owner supplied 2026-12-16 (not in the repo) fill in the rest:
+//   M1 waveshare-esp32-c3-zero-2.snapshot.4 (Fusion export 2025-08-04): detailed; pin holes match the drawing exactly
+//     (rows +-7.62, pitch 2.54, pin 1 1.59 from the end). PCB 1.6; USB-C shell 8.94 x 3.21 from 0.10 to 3.31 above the
+//     PCB top, face 1.25 past the PCB end; BOOT 3.2 x 4.2, actuator top 2.2, centre 4.0 from the long edge, 10.86 from
+//     the USB-C end.
+//   M2 waveshare-esp32-c3-zero-1.snapshot.6 (Fusion export 2024-01-14): simplified boxes, pitch drifts (2.556). PCB 0.9;
+//     USB-C 9.0 x 3.2 sitting on the PCB, 1.37 past the end; BOOT 2.9 x 3.9, 1.5 tall, centre 3.96 / 10.42.
+//   They disagree on the PCB thickness, so the USB-C centre height is a range (M2 low, M1 high) and the case's socket
+//   hole and plug recess fit both ends (board.json usbc.z_tol). Overhang: the models give 1.25-1.37, the drawing read
+//   by pixel scale ~1.7; the case's plug recess starts at the shortest (1.25) and the socket fits up to 1.7.
+//   BOOT: M1's position; M2 and the drawing (3.9 / 10.5) are within 0.45 mm, inside the pinhole guide's reach.
+// The C3 stays where the PCB already puts it (USB-C end at y 39.8), so its USB-C face is 1.05 mm past the carrier edge.
 const PCB_UUID = '7bec4aa39d24da7e';
 const args = (typeof __CLI__ !== 'undefined' && __CLI__.args) || {};
 const MIL = 1 / 0.0254;
@@ -31,14 +40,14 @@ DK.edge = +(DK.pin1x - 1.30).toFixed(2);                // 7.04: antenna-end edg
 DK.tip = +(DK.edge - 6.04).toFixed(2);                  // 1.00: antenna tip
 DK.usb = +(DK.edge + 48.26).toFixed(2);                 // 55.30: micro-USB end
 DK.cy = (DK.rowF + DK.rowB) / 2;                        // 24.5
-const USBC_OVERHANG = 1.5, USBC_PAST_C3 = 1.7;
+const USBC_OVERHANG = 1.05, USBC_PAST_C3 = 1.25;
 const C3 = { xL: 59.38, xR: 74.62 };                    // J3 = pins 1-9 (left), J4 = pins 18-10 (right)
 C3.cx = (C3.xL + C3.xR) / 2;                            // 67.0
 C3.x0 = C3.cx - 9; C3.x1 = C3.cx + 9;                   // 58.0 .. 76.0
 C3.usbEnd = +(D + USBC_OVERHANG - USBC_PAST_C3).toFixed(2); // 39.8
 C3.pin1y = +(C3.usbEnd - 1.59).toFixed(2);              // 38.21
 C3.antEnd = +(C3.usbEnd - 23.5).toFixed(2);             // 16.3
-const C3_BOOT = { dx: 3.8, dy: 10.8 };                  // from the pins 1-9 edge / from the USB-C end
+const C3_BOOT = { dx: 4.0, dy: 10.86 };                 // from the pins 1-9 edge / from the USB-C end
 
 // Antenna cut-outs. DevKit: edge notch under the 6.04 mm overhang plus 3 mm of the module, module 18 wide (+-9.5).
 const NOTCH = { x0: 0, x1: 10, y0: DK.cy - 9.5, y1: DK.cy + 9.5 };          // 0..10 x 15..34
@@ -230,30 +239,33 @@ const swX = (sw['1'].x + sw['2'].x + sw['3'].x + sw['4'].x) / 4, swY = (sw['1'].
 const c3x0 = (PADS.J3['1'].x + PADS.J4['1'].x) / 2 - 9, c3top = PADS.J3['1'].y + 1.59;
 // z from the carrier's top face. Female header insulator 8.5 (C2897372 / C319202 datasheets) + male header
 // plastic 2.5 (standard 2.54 mm pin header that comes with the boards) = 11.0 to the underside of each dev board.
-const Z_BOARD = 8.5 + 2.5, C3_T = 1.0, USBC_H = 3.2, C3_BOOT_H = 2.0;
+// C3-Zero heights from the two 3D models (header comment). USB-C centre: M2 0.9 PCB + 1.6 half shell, M1 1.6 PCB + 0.1 gap
+// + 1.605 half shell. Top and BOOT use M1 (the taller).
+const Z_BOARD = 8.5 + 2.5, C3_T = 1.6, USBC_H = 3.21, USBC_TOP = 3.31, C3_BOOT_H = 2.2;
+const USBC_ZC = { lo: Z_BOARD + 0.9 + 1.6, hi: Z_BOARD + 1.6 + 0.1 + USBC_H / 2 };   // 13.5 .. 14.305
 const board = {
-  status: 'DRAFT — caliper check pending',
+  status: 'DRAFT — DevKitC caliper check pending; C3-Zero from Waveshare drawing + two 3D models',
   note: 'Twindesk rev D DIY carrier. mm, origin at the board bottom-left corner, +y to the back edge, z from the board top face. Written by schematic/revd-diy/place.pcb.js from the placed EasyEDA pads.',
   w: W, d: D,
   holes: HOLES.map(([x, y]) => [x, y]),
   hole_d: HOLE_D,
-  usbc: { x: r2((PADS.J3['1'].x + PADS.J4['1'].x) / 2), y: D, z_center: r2(Z_BOARD + C3_T + USBC_H / 2), overhang: USBC_OVERHANG, edge: 'back (y = d), plug enters along -y', face_y: r2(D + USBC_OVERHANG) },
+  usbc: { x: r2((PADS.J3['1'].x + PADS.J4['1'].x) / 2), y: D, z_center: r2((USBC_ZC.lo + USBC_ZC.hi) / 2), z_tol: r2((USBC_ZC.hi - USBC_ZC.lo) / 2), overhang: USBC_OVERHANG, edge: 'back (y = d), plug enters along -y', face_y: r2(D + USBC_OVERHANG) },
   button: { x: r2(swX), y: r2(swY), top_z: 13.0 },
   leds: [[r2((d1['1'].x + d1['2'].x) / 2), r2(d1['1'].y), 5.3], [r2((d2['1'].x + d2['2'].x) / 2), r2(d2['1'].y), 5.3]],
   c3_boot: { x: r2(c3x0 + C3_BOOT.dx), y: r2(c3top - C3_BOOT.dy), z: r2(Z_BOARD + C3_T + C3_BOOT_H) },
   z_sums: {
     under_dev_boards: '8.5 female header insulator + 2.5 male header plastic = 11.0',
-    usbc_z_center: `11.0 + ${C3_T} C3-Zero PCB (estimate, as rev B build_shell.mjs) + ${USBC_H / 2} half of the ${USBC_H} mm USB-C shell (as rev B/C) = ${r2(Z_BOARD + C3_T + USBC_H / 2)}`,
+    usbc_z_center: `11.0 + C3-Zero PCB + USB-C half height: ${r2(USBC_ZC.lo)} (3D model M2, 0.9 PCB) .. ${r2(USBC_ZC.hi)} (M1, 1.6 PCB); centre ${r2((USBC_ZC.lo + USBC_ZC.hi) / 2)} +- ${r2((USBC_ZC.hi - USBC_ZC.lo) / 2)}`,
     button_top_z: '13.0 kinghelm KH-6X6X13H-TJ, board to actuator top',
     led_top_z: '5.3 TOGIALED 3 mm LED, flange underside to dome top, flange seated on the board',
-    c3_boot_z: `11.0 + ${C3_T} C3-Zero PCB + ${C3_BOOT_H} BOOT switch (estimate) = ${r2(Z_BOARD + C3_T + C3_BOOT_H)}`,
+    c3_boot_z: `11.0 + ${C3_T} C3-Zero PCB + ${C3_BOOT_H} BOOT actuator top (C3-Zero 3D model M1) = ${r2(Z_BOARD + C3_T + C3_BOOT_H)}`,
   },
   cutouts: [
     { what: 'DevKit antenna notch, open to the left edge', x0: NOTCH.x0, y0: NOTCH.y0, x1: NOTCH.x1, y1: NOTCH.y1 },
     { what: 'C3-Zero antenna slot', x0: r2(SLOT.x0), y0: SLOT.y0, x1: r2(SLOT.x1), y1: SLOT.y1 },
   ],
   devkit: { x0: DK.tip, y0: r2(DK.cy - 13.97), x1: DK.usb, y1: r2(DK.cy + 13.97), pcb_x0: DK.edge, bottom_z: Z_BOARD, top_z_est: r2(Z_BOARD + 1.6 + 3.1), note: 'x0 is the antenna tip (module 18 mm wide, y 15.5-33.5); top_z_est = 11.0 + 1.6 PCB (estimate) + 3.1 WROOM-32E module height' },
-  c3: { x0: r2(c3x0), y0: r2(c3top - 23.5), x1: r2(c3x0 + 18), y1: r2(c3top), bottom_z: Z_BOARD, top_z: r2(Z_BOARD + C3_T + USBC_H) },
+  c3: { x0: r2(c3x0), y0: r2(c3top - 23.5), x1: r2(c3x0 + 18), y1: r2(c3top), bottom_z: Z_BOARD, top_z: r2(Z_BOARD + C3_T + USBC_TOP) },
 };
 if (args.board) {
   const ok = await eda.sys_FileSystem.saveFileToFileSystem(args.board, new Blob([JSON.stringify(board, null, 2) + '\n'], { type: 'application/json' }));

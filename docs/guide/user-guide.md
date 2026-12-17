@@ -493,7 +493,7 @@ If you did, type `~run` and press Enter, or unplug the switch and plug it in aga
 | `Y` then `n` and `us` or `de` | That PC's keyboard layout, for what Right Ctrl + S types. |
 | `u` | Same as Right Ctrl + S. |
 | `N!` | Reset all PC settings (system, side, screens, pointer). Pairings stay. |
-| `D` then a number | Pointer smoothing in milliseconds. 20 is the default, 0 is off. Lasts until the switch restarts. |
+| `D` then a number | Smoothing of the relative pointer in milliseconds (the absolute pointer is never smoothed). 20 is the default, 0 is off. Lasts until the switch restarts. |
 | `t`, `c`, `x`, `r`, `w`, `v`, `q`, `Q` | Tests. They type text, move the pointer, scroll or change the volume on the PC that has the keyboard. |
 
 ## Updating the firmware

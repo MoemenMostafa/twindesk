@@ -21,18 +21,25 @@ install_mac() {
   # Quit a running copy (an update; the app's own "Update to" runs this script), only once the
   # download is in, so a failed download leaves it running. pkill, not AppleScript: that would ask
   # for Automation permission. Wait until it has gone, so the new copy is the one that opens.
-  pkill -x Twindesk >/dev/null 2>&1 || true
-  n=0
-  while pgrep -x Twindesk >/dev/null 2>&1 && [ $n -lt 25 ]; do
-    sleep 0.2
-    n=$((n + 1))
-  done
+  if pgrep -x Twindesk >/dev/null 2>&1; then
+    pkill -x Twindesk >/dev/null 2>&1 || true
+    n=0
+    while pgrep -x Twindesk >/dev/null 2>&1 && [ $n -lt 25 ]; do
+      sleep 0.2
+      n=$((n + 1))
+    done
+    if pgrep -x Twindesk >/dev/null 2>&1; then
+      echo "The running Twindesk did not quit; the new one will close it."
+    fi
+  fi
 
   mkdir -p "$APPS"
   rm -rf "$APP"
   ditto -x -k "$TMP/Twindesk-mac.zip" "$APPS"
   xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
-  open "$APP"
+  # -n: a new copy even if the old one still runs (macOS would only bring that one forward); from
+  # 0.2.2 a starting Twindesk closes any other copy (App.swift, quitOtherCopies)
+  open -n "$APP"
   echo "Twindesk is in your menu bar. Allow Bluetooth when macOS asks."
 }
 
