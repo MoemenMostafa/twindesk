@@ -34,7 +34,10 @@ def desktop_size(rects):
 
 
 def setup_lines(os_name, rects, side=None, version=None, speed=None, layout=None):
-    """The lines for the switch, in protocol order. `pointer` only for a Mac (abs with one screen)."""
+    """The lines for the switch, in protocol order. `pointer`: a Mac gets abs with one screen (macOS
+    puts an absolute pointer on the main display only); Linux always abs (GNOME spreads it over the
+    whole desktop, two screens on the bench; X11 maps it to the whole root window; KDE not tried), and Linux's own acceleration of relative moves turns the radio's
+    uneven timing into overshoot: bench 2026-12-17, owner: "better" on two screens)."""
     lines = []
     if version:
         lines.append("helper %s" % version)
@@ -46,6 +49,8 @@ def setup_lines(os_name, rects, side=None, version=None, speed=None, layout=None
         lines.append("screen %dx%d" % (w, h))
         if os_name == "mac":
             lines.append("pointer rel" if len(rects) > 1 else "pointer abs")
+        elif os_name == "linux":
+            lines.append("pointer abs")
     if side in ("left", "right"):
         lines.append("other %s" % side)
     if layout in ("us", "de"):
