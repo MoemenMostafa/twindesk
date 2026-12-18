@@ -2,7 +2,7 @@
 
 Run:  uv run --with shapely python docs/cover-markings/make_markings.py
 Writes one SVG per icon, cover-layout.svg (whole top face, 1:1) and markings.json (for the 3D view).
-The rev D DIY kit cover (87 x 45 mm top, positions from docs/revd-diy/board.json) goes to revd-diy/*.svg,
+The rev D DIY kit cover (90 x 45 mm top, positions from docs/revd-diy/board.json) goes to revd-diy/*.svg,
 cover-layout-revd-diy.svg and the "revd_diy" entry of markings.json; build_shell_revd_diy.mjs cuts it.
 
 Coordinates are the cover seen from above: x to the right, y towards the back (USB-C side),
@@ -219,7 +219,7 @@ report, js = export(ICONS, FACE, CUTS, OW, OD, '', 'cover-layout.svg',
                     'Twindesk cover (rev A-C), top face markings, seen from above (back / USB-C edge at the top), 1:1 mm')
 
 # ---------------- rev D DIY kit cover (hardware/shell/build_shell_revd_diy.mjs) ----------------
-# Top face 87 x 45 mm (the 82 x 40 carrier + 0.3 mm gap + 2.2 mm wall each side), 3 mm corners
+# Top face 90 x 45 mm (the 85 x 40 carrier + 0.3 mm gap + 2.2 mm wall each side), 3 mm corners
 # (the carrier has square corners, so the cavity corner radius must stay under 1 mm).
 # Positions come from docs/revd-diy/board.json (board origin bottom-left; face origin at its centre).
 BJ = json.load(open(os.path.join(HERE, '..', 'revd-diy', 'board.json')))
@@ -251,6 +251,6 @@ json.dump({'depth': DEPTH, 'icons': js,
           open(os.path.join(HERE, 'markings.json'), 'w'), separators=(',', ':'))
 for r in report:
     print('%-9s %-28s centre (%7.2f, %6.2f)  %5.1f x %4.1f mm' % r)
-print('rev D DIY (87 x 45 face):')
+print('rev D DIY (90 x 45 face):')
 for r in d_report:
     print('%-9s %-28s centre (%7.2f, %6.2f)  %5.1f x %4.1f mm' % r)

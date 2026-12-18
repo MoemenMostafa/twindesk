@@ -1,9 +1,9 @@
 // Twindesk rev D DIY kit: a 2-layer through-hole carrier for two plug-in dev boards.
 //   A1 = Espressif ESP32-DevKitC V4 (38 pins, WROOM-32E) on J1 + J2 (1 x 19 female headers)
 //   A2 = Waveshare ESP32-C3-Zero (18 pins) on J3 + J4 (1 x 9 female headers)
-// The buyer solders everything; the kit ships J1-J4, SW1, D1-D3 and R1-R4 (all through-hole).
+// The buyer solders the through-hole parts (J1-J4, SW1, D1, D2, R1-R4); JLCPCB assembles U1 and C1 (SMD).
 //
-// ---- Header geometry (from the makers' drawings; DevKitC caliper check pending, C3-Zero from the drawing) ----
+// ---- Header geometry (makers' drawings, checked by the owner with calipers: C3-Zero 2026-12-17, DevKitC 2026-12-18) ----
 // DevKitC V4, Espressif dimension drawing
 //   https://dl.espressif.com/dl/schematics/esp32_devkitc_v4_dimensions.pdf (DXF next to it)
 //   pitch 2.54 mm, 19 pins per row
@@ -11,16 +11,17 @@
 //   PCB 27.94 x 48.26 mm; antenna overhangs the pin-1 edge by 6.04 mm
 //   pin 1 of each row 1.30 mm from the antenna-end PCB edge, pin 19 1.29 mm from the USB end
 //     (1.30 + 18 x 2.54 + 1.29 = 48.31, 0.05 mm more than the 48.26 outline: drawing rounding)
+//   Owner's DevKitC clone (AZ-Delivery style, 2026-12-18, 0.1 mm caliper): rows 26.0 outside / 24.8 inside = 25.40
+//     centre to centre (matches); PCB 27.9 x 55.1, no antenna overhang (the PCB runs past the module), pin 1 edge
+//     3.9 mm from the antenna-end PCB edge (centre ~4.2). So clones put the pins ~3.1 mm nearer the antenna end and
+//     reach ~3.9 mm further at the USB end than Espressif's board. The carrier leaves room for both (place.pcb.js).
 // C3-Zero, Waveshare dimension drawing
 //   https://www.waveshare.com/w/upload/e/e7/ESP32-C3-Zero_02.jpg (linked from https://www.waveshare.com/wiki/ESP32-C3-Zero)
 //   pitch 2.54 mm, 9 pins per side
-//   row spacing 15.24 mm (600 mil) = 18.00 - 2 x 1.38: the 1.38 callout runs from the long edge to the pin
-//     centre line (its extension line passes through the hole centres; checked 2026-12-16 on the listing copy)
-//   PCB 18.00 x 23.50 mm, corner R1.00; pin 1 1.59 mm from the USB-C end (1.59 + 8 x 2.54 + 1.59 = 23.50)
-//   The 4.67 callout is the USB-C shell's right side to the board edge: the socket (about 8.6-8.9 wide) sits
-//     near the centre. It is not the socket width.
-// C3-Zero: owner's decision 2026-12-16, its XY numbers come from this drawing, no caliper check.
-// DevKitC V4: OWNER CALIPER CHECK PENDING (pitch, row spacing, pin-1 offset).
+//   row spacing 15.24 mm (600 mil): not dimensioned on the drawing (18.00 - 2 x 1.38 callout); confirmed on a real
+//     board 2026-12-17 (pins drop into breadboard columns b and f; caliper 16.1 over the 0.6 mm pins)
+//   PCB 18.00 x 23.50 mm on the drawing, 18.0 x 23.8 measured (extra length at the antenna end);
+//     pin 1 1.59 mm from the USB-C end (measured: edge 1.3, centre 1.6)
 //
 // ---- Pin order (the order the female headers see, pin 1 at the board's top) ----
 // DevKitC V4: Espressif user guide, "Header Block"
@@ -38,11 +39,12 @@
 //                   ESP32 GPIO27 (RX) <- C3 GPIO21 (TX)      LINK_C2E
 //   recovery reset  ESP32 EN          <- C3 GPIO3 open-drain  ESP_EN
 //   boot / button   ESP32 GPIO0       <- C3 GPIO4 open-drain, SW1 to GND   ESP_IO0
-//   console/ROM     ESP32 GPIO3 U0RXD <- R3 1k <- C3 GPIO5 (UART1 TX)   U0RX_E / U0RX_C
+//   console/ROM     ESP32 GPIO3 U0RXD <- R3 330 <- C3 GPIO5 (UART1 TX)   U0RX_E / U0RX_C
 //                   ESP32 GPIO1 U0TXD -> R4 1k -> C3 GPIO6 (UART1 RX)   U0TX_E / U0TX_C
 //   LEDs            ESP32 GPIO25 -> R1 330 -> D1 green (PC 1); GPIO26 -> R2 330 -> D2 blue (PC 2)
-//   power           C3 5V (raw USB VBUS, +5V) -> D3 Schottky -> DevKit 5V pin (EXT_5V, +5V_DK)
-//                   (Task 1 ruling, docs/revd-diy/bench-wires.md: OR-ing diode, never a direct link)
+//   power           C3 5V (raw USB VBUS, +5V) -> U1 LM66100 ideal diode -> DevKit 5V pin (EXT_5V, +5V_DK)
+//                   (Task 1 ruling, docs/revd-diy/bench-wires.md: OR-ing diode, never a direct link; a Schottky
+//                   starved the DevKit's 3.3 V regulator, so an ideal diode, owner 2026-12-15)
 //
 // ---- Parts (LCSC; stock seen on lcsc.com 2026-12-13; heights from the datasheets) ----
 const LCSC = {
@@ -68,11 +70,12 @@ const LCSC = {
   R330: 'C61290',
   // UNI-ROYAL CFR0W4J0102A50: 1 kohm 5 % 1/4 W carbon film, axial. In stock 11,500. Same body as R330.
   R1K: 'C66649',
-  // MDD 1N5822: 40 V 3 A Schottky, DO-201AD. In stock 37,555.
-  // Datasheet: VF max 0.525 V @ 3 A; Fig. 3 typical at 25 C reads about 0.31 V @ 0.5 A and 0.37 V @ 1 A
-  // (curve, "reference only": no guaranteed figure below 3 A). Body 5.0-5.6 mm dia x 7.2-9.5 mm long,
-  // leads 1.2-1.3 mm dia; laid flat <= 5.6 mm tall.
-  SCHOTTKY: 'C2476',
+  // TI LM66100DCKR: 5.5 V 1.5 A ideal diode, SC-70-6, 79 mOhm typ at 5 V (datasheet SLVSEZ8A). JLCPCB Extended part.
+  // Pins: 1 VIN, 2 GND, 3 CE (active low; tied to VOUT = reverse-current blocking), 4 N/C (may float),
+  // 5 ST (open drain; "connect to GND if not required"), 6 VOUT.
+  IDEAL_DIODE: 'C2869734',
+  // Samsung CL10A105KB8NNNC: 1 uF 50 V X5R 0603, JLCPCB Basic part. LM66100 CIN ("1 uF is sufficient", section 10).
+  CAP_1U: 'C15849',
 };
 
 const PAGE = 'Carrier';
@@ -161,11 +164,13 @@ two('R1', LCSC.R330, 'LED_PC1', 'LED1_A');
 add('D1', LCSC.LED_G, { 1: 'LED1_A', 2: 'GND' });
 two('R2', LCSC.R330, 'LED_PC2', 'LED2_A');
 add('D2', LCSC.LED_B, { 1: 'LED2_A', 2: 'GND' });
-// UART0 series resistors: limit CP2102N vs C3 contention and back-powering (bench-wires.md).
-two('R3', LCSC.R1K, 'U0RX_C', 'U0RX_E');   // C3 GPIO5 TX -> ESP32 U0RXD
+// UART0 series resistors: limit CP2102N vs C3 contention and back-powering (bench-wires.md). R3 is 330: 1k failed
+// 4 of 4 times on the bench because the DevKitC's CP2102N holds U0RXD high (bench 2026-12-15).
+two('R3', LCSC.R330, 'U0RX_C', 'U0RX_E');  // C3 GPIO5 TX -> ESP32 U0RXD
 two('R4', LCSC.R1K, 'U0TX_E', 'U0TX_C');   // ESP32 U0TXD -> C3 GPIO6 RX
-// D3: C3 5V (anode, pin 1 = A) -> DevKit 5V pin (cathode, pin 2 = K).
-add('D3', LCSC.SCHOTTKY, { 1: '+5V', 2: '+5V_DK' });
+// U1: C3 5V (VIN) -> DevKit 5V pin (VOUT). CE to VOUT: off whenever the DevKit's own micro-USB lifts its 5V above VIN.
+add('U1', LCSC.IDEAL_DIODE, { 1: '+5V', 2: 'GND', 3: '+5V_DK', 4: '', 5: 'GND', 6: '+5V_DK' });
+add('C1', LCSC.CAP_1U, { 1: '+5V', 2: 'GND' });
 
 module.exports = { LCSC, parts, pages: [PAGE] };
 

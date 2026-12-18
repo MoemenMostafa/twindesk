@@ -89,8 +89,8 @@ picture, with a 3D view of the board and case (download it and open it in a brow
 |---|---|
 | ✅ | Firmware runs on the bench: Bluetooth keyboard and mouse, Mac and Linux PCs connected at once, edge switching, chatter filter, helpers for macOS and Linux |
 | ✅ | Flashing both chips through the one USB-C cable |
-| ⚠️ | Carrier PCB: routed and checked, **not ordered yet**. Two bench findings go into the next board: R3 becomes 330 Ω, and D3 becomes an LM66100 ideal diode |
-| ⚠️ | Case: drawn; C3-Zero sizes from Waveshare's drawing and 3D models, DevKitC pending a caliper check |
+| ⚠️ | Carrier PCB: routed and checked (R3 330 Ω, LM66100 ideal diode, room for DevKitC clones), order files ready, **not ordered yet** |
+| ⚠️ | Case: drawn from caliper measurements of both dev boards, **not printed yet** |
 | ⏳ | Windows: pairs as a standard Bluetooth keyboard and mouse; not yet tested in daily use |
 
 ## Repository

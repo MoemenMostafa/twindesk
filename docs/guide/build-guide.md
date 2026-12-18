@@ -1,10 +1,9 @@
 # Twindesk rev D: build guide (solder kit)
 
-> **DRAFT: pending the final board order and a caliper check.**
-> This guide is written for the kit as it will ship: **R3 is 330 Ω** (not 1 kΩ), and **D3 is an
-> LM66100 ideal-diode chip that the board factory solders for you**. The board design files and the
-> board picture below still show the older parts. Anything marked "(to be confirmed)" waits on real
-> boards. Last updated 2026-12-15.
+> **DRAFT: the board is designed but not ordered yet.** Both dev boards were measured with calipers
+> (C3-Zero 2026-12-17, a DevKitC clone 2026-12-18). **R3 is 330 Ω**, and **U1 is an LM66100
+> ideal-diode chip (with its capacitor C1) that the board factory solders for you.** Anything marked
+> "(to be confirmed)" waits on real boards. Last updated 2026-12-18.
 
 This guide takes you from a bag of parts to a Twindesk with firmware on both chips. Pairing your
 keyboard, mouse and PCs comes after that, in the [user guide](user-guide.md).
@@ -35,15 +34,15 @@ Bought the no-solder kit? Skip sections 3 to 5 and start at
 
 | Item | Notes |
 | --- | --- |
-| Carrier PCB, 82 × 40 mm | 2 layers. D3 (a small 6-pin chip) is already soldered on. |
+| Carrier PCB, 85 × 40 mm | 2 layers. U1 (a small 6-pin chip) and C1 (a tiny capacitor) are already soldered on. |
 | Bag of 11 through-hole parts | Listed in [section 3](#3-check-the-parts). 72 solder joints in total. |
-| Printed case, PETG | Base, cover and button cap. Outside 87 × 45 × 27.0 mm. No screws. |
+| Printed case, PETG | Base, cover and button cap. Outside 90 × 45 × 26.9 mm. No screws. |
 
 ### You add
 
 | Item | Notes |
 | --- | --- |
-| Espressif **ESP32-DevKitC V4**, 38 pins, ESP32-WROOM-32E | Exactly this board. Clones differ in width and pin order. See [6.1](#61-check-your-devkitc). |
+| **ESP32-DevKitC V4**, 38 pins (Espressif's, or a clone with the same pin order) | Up to 55.1 mm long. Clones differ in width and pin order. See [6.1](#61-check-your-devkitc). |
 | Waveshare **ESP32-C3-Zero** | 18 pins. Not the C3 SuperMini: it does not fit. |
 | USB-C cable that carries data | For power, the console and flashing. Charge-only cables do not work. |
 | Micro-USB data cable | Only if you flash the DevKit in the browser ([8.2](#82-way-a-browser-flasher-boards-off-the-carrier)). |
@@ -82,8 +81,7 @@ Hold the board with the white labels (silkscreen) facing up:
 
 ![Carrier board, top copper above and bottom copper below](../revd-diy/pcb.png)
 
-*Draft render. It still shows the old through-hole D3 footprint and "1k" next to R3. Both change
-on the shipping board (to be confirmed: new picture after the board is regenerated).*
+*Render from the board design (2026-12-18). The board you get may differ in colour.*
 
 | Ref | Where on the board |
 | --- | --- |
@@ -95,7 +93,7 @@ on the shipping board (to be confirmed: new picture after the board is regenerat
 | R2, D2 | Front edge, middle. Same layout; D2 is blue, "PC 2". |
 | SW1 | Front edge, right of D2, labelled BUTTON. |
 | R3, R4 | Under where the DevKit will sit, left half, near the back row. R3 is the rear one. |
-| D3 | Factory-soldered chip under where the DevKit will sit (exact spot to be confirmed). |
+| U1, C1 | Factory-soldered: a small chip and a tiny capacitor next to the DevKit's last front pin (J1 pin 19), under where the DevKit's USB end sits. |
 
 ---
 
@@ -112,7 +110,7 @@ Count the parts before you start. Resistors look alike: check the bands.
 | SW1 | Tactile switch, 6 × 6 mm, 4 pins | 13 mm tall | Tall plunger | Fits two ways; both are correct | 1 |
 | J1, J2 | Female header, 1 × 19, 2.54 mm | 8.5 mm tall | 19 holes | None, but must stand straight | 2 |
 | J3, J4 | Female header, 1 × 9, 2.54 mm | 8.5 mm tall | 9 holes | None, but must stand straight | 2 |
-| D3 | TI LM66100 ideal diode, SC-70-6 | — | Already soldered (marking to be confirmed) | Factory-fitted, nothing to do | on board |
+| U1, C1 | TI LM66100 ideal diode (SC-70-6) and 1 µF capacitor (0603) | — | Already soldered (U1's marking to be confirmed) | Factory-fitted, nothing to do | on board |
 
 Tips:
 
@@ -129,7 +127,7 @@ Solder from the lowest part to the tallest. Each part sits on the top side (labe
 on the bottom side. Trim each lead after soldering, to about 1.5 mm. The board sits on 4 mm posts
 in the case, so long leads can touch the base.
 
-Do not touch D3 with the iron. It is already soldered.
+Do not touch U1 or C1 with the iron. They are already soldered.
 
 ### Step 1: Resistors R1–R4 (8 joints)
 
@@ -206,14 +204,14 @@ pins. So the checks look for bridges onto those pins, and between 5 V and ground
 
 | # | Between | Net | Expect |
 | --- | --- | --- | --- |
-| 1 | J3 pin 1 and J3 pin 2 | C3 5V and GND | No beep. In ohms: well above 1 kΩ (to be confirmed with D3 fitted) |
+| 1 | J3 pin 1 and J3 pin 2 | C3 5V and GND | No beep. In ohms: well above 1 kΩ (to be confirmed with U1 and C1 fitted) |
 | 2 | J1 pin 19 and J1 pin 14 | DevKit 5V and GND | No beep |
 | 3 | J1 pin 19 and J1 pin 18 | DevKit 5V and a flash pin | No beep |
 | 4 | J1 pin 1 and J1 pin 2 | DevKit 3V3 and EN | No beep |
 | 5 | J1 pin 1 and J1 pin 14 | DevKit 3V3 and GND | No beep |
 | 6 | J3 pin 3 and J3 pin 2 | C3 3V3 and GND | No beep |
 | 7 | J3 pin 3 and J3 pin 1 | C3 3V3 and C3 5V | No beep |
-| 8 | J3 pin 1 and J1 pin 19, both ways round | Across D3 | No beep (to be confirmed with the LM66100) |
+| 8 | J3 pin 1 and J1 pin 19, both ways round | Across U1 | No beep (to be confirmed with the LM66100) |
 
 If anything beeps here, **stop**. Find and remove the bridge before you go on.
 
@@ -245,7 +243,8 @@ If an LED does not glow, it may be in backwards. Check its flat side faces right
 ### 6.1 Check your DevKitC
 
 1. It must have **38 pins in two rows of 19**, and the two rows must be **25.4 mm apart** (10 pin
-   spaces). Some clones are narrower and will not fit.
+   spaces). Some clones are narrower and will not fit. The board may be up to **55.1 mm long**
+   (Espressif's is 48.3 mm plus its antenna; common clones are about 55 mm with no overhang).
 2. Compare the pin labels on your board with this list. Hold the DevKit with the antenna end
    (the module's end with the wavy copper trace, opposite the micro-USB) on the left.
 
@@ -313,12 +312,12 @@ the carrier. Its console input is ignored there, and the case has no opening for
 | Measure | Red probe | Black probe | Expect | Bench result 2026-12-15 |
 | --- | --- | --- | --- | --- |
 | C3 5V (USB) | J3 pin 1 | J3 pin 2 | 4.75–5.25 V | 5.09–5.13 V |
-| DevKit 5V (after D3) | J1 pin 19 | J1 pin 14 | Only a few hundredths of a volt below C3 5V (to be confirmed) | 5.13 V, with a plain wire instead of D3 |
+| DevKit 5V (after U1) | J1 pin 19 | J1 pin 14 | Only a few hundredths of a volt below C3 5V (to be confirmed) | 5.13 V, with a plain wire instead of U1 |
 | **DevKit 3V3** | **J1 pin 1** | **J1 pin 14** | **3.20 V or more; about 3.3 V** | 3.33 V with a plain wire; 3.30 V on the DevKit's own USB |
 | C3 3V3 | J3 pin 3 | J3 pin 2 | About 3.3 V (to be confirmed) | Not measured |
 
 **The DevKit 3V3 reading is the important one.** Below 3.20 V the ESP32 can reset when its radio
-is busy. On the bench, a plain silicon diode in place of D3 gave only 2.88–3.00 V. That is why the
+is busy. On the bench, a plain silicon diode in place of U1 gave only 2.88–3.00 V. That is why the
 shipping board uses the LM66100, which drops only about 0.025 V. If you read less than 3.20 V,
 unplug and see [section 11](#11-troubleshooting).
 
@@ -524,7 +523,7 @@ The hardware is done. Pair your keyboard, mouse and both PCs, and set up your de
 | Problem | Likely cause | What to do |
 | --- | --- | --- |
 | DevKit red LED off at power-up | No 5 V reaching the DevKit | Try another cable and port. Measure J3 pin 1 and J1 pin 19 ([section 7](#7-first-power-up-checks)). Check the DevKit sits in the right sockets. |
-| DevKit 3V3 below 3.20 V | Low USB voltage, or a problem at D3 | Try a different USB port. Compare J1 pin 19 with J3 pin 1: more than about 0.1 V apart points at D3. D3 is a factory part: contact the seller. |
+| DevKit 3V3 below 3.20 V | Low USB voltage, or a problem at U1 | Try a different USB port. Compare J1 pin 19 with J3 pin 1: more than about 0.1 V apart points at U1. U1 is a factory part: contact the seller. |
 | Board gets hot at power-up | Short, or a board plugged in wrong | Unplug at once. Check the board orientation ([6.3](#63-plug-in-the-boards)) and repeat [section 5](#5-multimeter-checks-before-you-plug-in-the-boards). |
 | ESP32 text appears, but `s` gets no answer | The C3 cannot drive the ESP32's receive line | Check R3 is **330 Ω** (orange, orange, brown) and its joints, and J3 pin 9 / J2 pin 5. On a genuine Espressif DevKit this may be the open point in [6.1](#61-check-your-devkitc): flash the DevKit with Way A off the carrier and report it to the seller (to be confirmed). |
 | No ESP32 text at all | ESP32 still in its bootloader, or the R4 path | Type `~run` + Enter (a few times). Check R4 (1 kΩ) and J2 pin 4 / J4 pin 9. |
@@ -539,11 +538,10 @@ The hardware is done. Pair your keyboard, mouse and both PCs, and set up your de
 
 ## 12. Open points (to be confirmed)
 
-These wait on the final board order, a caliper check of real boards and a print-fit test.
+These wait on the board order and a print-fit test.
 
-1. Board render and the exact position of the factory-fitted D3 (LM66100) after the board is
-   regenerated.
-2. D3 readings with a multimeter: 5V-to-ground resistance and the "no beep across D3" check.
+1. Photo of a real board (the picture in section 2 is a render).
+2. U1 readings with a multimeter: 5V-to-ground resistance and the "no beep across U1" check.
 3. DevKit 5V and 3V3 with the LM66100 fitted (bench values were measured with a plain wire link).
    C3 3V3 not measured yet.
 4. Console and flashing through the C3 on a **genuine Espressif DevKitC V4** (bench used an
@@ -552,4 +550,4 @@ These wait on the final board order, a caliper check of real boards and a print-
 6. The LM66100's top marking.
 7. Where to download the firmware files, and the public address of the browser flasher.
 8. Case fit: button cap standing on SW1 while the cover goes on, how to open the case, and the
-   BOOT pinhole reaching the button. All wait on the print-fit test and the caliper check.
+   BOOT pinhole reaching the button. All wait on the print-fit test.

@@ -1,7 +1,8 @@
 // Runs inside EasyEDA Pro (easyeda MCP: invoke --code-file build.gen.js). Places the rev D DIY carrier sheet
 // from netlist + layout, then saves a screenshot. Args: { clear: true } wipes the page first,
 // { shot: '/abs/path.png' } saves a screenshot, { only: ['J1', ...] } places only those refs / titles.
-const projectId = '8f1bf087ae6b1a93955dfdbe6fa2ee920e621a7e3681ddd10f4ae799f73f2535'; // "Twindesk D-DIY"
+// The project id changes each time EasyEDA opens the folder project, so read it from the open project.
+const projectId = (await eda.dmt_Project.getCurrentProjectInfo()).uuid; // "Twindesk D-DIY"
 const PARTS = __PARTS__, LAYOUT = __LAYOUT__, TITLES = __TITLES__;
 const want = 'Carrier';
 const pageUuid = 'df0fc260b3e1632e';
