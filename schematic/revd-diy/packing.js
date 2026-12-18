@@ -14,11 +14,12 @@ const DESC = {
   LED_B: '3 mm blue LED, diffused, 5.3 mm tall (TOGIALED TJ-L3FYTGCBMCGSFLC6B-A5)',
   R330: '330 ohm 5 % 1/4 W carbon film resistor, axial (UNI-ROYAL CFR0W4J0331A50)',
   R1K: '1 kohm 5 % 1/4 W carbon film resistor, axial (UNI-ROYAL CFR0W4J0102A50)',
-  SCHOTTKY: '40 V 3 A Schottky diode, DO-201AD (MDD 1N5822)',
 };
+// Fitted by JLCPCB on the carrier (PCBA), so not in the kit bag.
+const FACTORY = new Set(['U1', 'C1']);
 
 const BUY = [
-  'Espressif ESP32-DevKitC V4 (38-pin, ESP32-WROOM-32E)',
+  'ESP32-DevKitC V4, 38 pins (Espressif, or a clone up to 55.1 mm long)',
   'Waveshare ESP32-C3-Zero',
 ];
 const PRINTED = [
@@ -30,7 +31,8 @@ const BATCH_KITS = 10;
 
 // Group parts by LCSC number, keeping refs in netlist order.
 const lines = new Map();
-for (const p of parts) {
+const kitParts = parts.filter(p => !FACTORY.has(p.ref));
+for (const p of kitParts) {
   if (!lines.has(p.lcsc)) lines.set(p.lcsc, []);
   lines.get(p.lcsc).push(p.ref);
 }
@@ -88,6 +90,10 @@ const md = [
   '',
   'The kit does not include these two boards. The buyer solders through-hole parts only.',
   '',
+  '## On the carrier from the factory',
+  '',
+  '- U1 TI LM66100DCKR ideal diode (C2869734) and C1 1 uF 0603 (C15849), assembled by JLCPCB (`hardware/jlcpcb-revd-diy`).',
+  '',
   '## Printed',
   '',
   ...PRINTED.map(p => '- `' + p + '`'),
@@ -104,8 +110,8 @@ const written = fs.readFileSync(out, 'utf8');
 const section = written.split('## Kit contents, 1 kit')[1].split('## Batch')[0];
 const tableRows = section.split('\n').filter(l => /^\| C\d+ \|/.test(l));
 const readSum = tableRows.reduce((s, l) => s + Number(l.split('|').map(c => c.trim()).filter(Boolean).pop()), 0);
-if (tableRows.length !== rows.length || readSum !== parts.length) {
-  console.error('FAIL: PACKING_LIST.md 1-kit table has', tableRows.length, 'lines summing to', readSum, 'but netlist has', parts.length, 'parts');
+if (tableRows.length !== rows.length || readSum !== kitParts.length) {
+  console.error('FAIL: PACKING_LIST.md 1-kit table has', tableRows.length, 'lines summing to', readSum, 'but the kit has', kitParts.length, 'parts');
   process.exit(1);
 }
-console.log('ok', parts.length, 'parts,', rows.length, 'lines');
+console.log('ok', kitParts.length, 'kit parts,', rows.length, 'lines (', FACTORY.size, 'factory-fitted )');

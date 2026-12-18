@@ -1,5 +1,5 @@
-// Twindesk rev D DIY kit case: base + cover + button cap as printable STLs. DRAFT: the DevKitC numbers wait on a caliper check.
-// The 82 x 40 mm carrier holds an ESP32-DevKitC V4 and an ESP32-C3-Zero on 8.5 mm female headers. One port: the C3's USB-C
+// Twindesk rev D DIY kit case: base + cover + button cap as printable STLs. Both dev boards measured with calipers (C3-Zero 2026-12-17, DevKitC clone 2026-12-18).
+// The 85 x 40 mm carrier holds an ESP32-DevKitC V4 and an ESP32-C3-Zero on 8.5 mm female headers. One port: the C3's USB-C
 // on the back edge. Two 3 mm LEDs and a 13 mm tactile switch along the front; a pinhole over the C3-Zero's BOOT button.
 // Every board number comes from docs/revd-diy/board.json (origin at the board's bottom-left, +y to the back, z from its top face).
 // Coordinates here in mm: X = board x - w/2, Y = board y - d/2 (back edge is +Y), Z up from the base's bottom face.
@@ -29,14 +29,14 @@ const OW = B.w + 2 * (GAP + T), OD = B.d + 2 * (GAP + T);       // 87 x 45
 const FLOOR = 2, SPLIT = 4;                                     // base floor top, split line
 const BOARD_Z = 6, BOARD_T = 1.6, BOARD_TOP = BOARD_Z + BOARD_T; // 4 mm standoffs (header tails and solder joints under the board)
 const bz = z => BOARD_TOP + z;
-// USB-C height is known only to +-ZT (board.json usbc.z_tol: two C3-Zero 3D models disagree on its PCB thickness), so the
-// socket hole and the plug recess grow by ZT above and below, and every fit check runs at both ends of the range.
+// USB-C height tolerance +-ZT (board.json usbc.z_tol): the socket hole and the plug recess grow by ZT above and below,
+// and every fit check runs at both ends of the range. 0 since the C3-Zero was measured (2026-12-17).
 const ZT = B.usbc.z_tol || 0;
-// Cavity: 1 mm over the socketed DevKit, and high enough that the USB-C plug recess (up to the plug centre + 3.75 + ZT)
-// leaves 1.35 mm of the 2 mm top plate above it. Since 2026-12-16 (C3-Zero heights from its 3D models) the second rule
-// sets it: the case is 0.7 mm taller than before.
-const TOPIN = Math.max(bz(B.devkit.top_z_est + 1), bz(B.usbc.z_center) + 3.75 + ZT + 1.35 - 2), TOP = TOPIN + 2;
 const PLUG_X = bx(B.usbc.x), PLUG_Z = bz(B.usbc.z_center);      // USB-C centre
+const RECESS_H = 3.75, RECESS_LIP = 1.35;                        // plug recess half-height; wall kept above it (outer top chamfer is 0.8)
+// cavity: at least 1 mm over the socketed DevKit, and high enough that the plug recess keeps RECESS_LIP under the top.
+// With the measured C3-Zero (1.6 mm PCB, 2026-12-17) the USB-C sits 0.6 mm higher, so the recess sets it: DevKit + 1.6 mm.
+const TOPIN = Math.max(bz(B.devkit.top_z_est + 1), PLUG_Z + RECESS_H + ZT + RECESS_LIP - 2), TOP = TOPIN + 2;   // 2 mm top plate
 const SOCK = by(B.usbc.face_y);                                 // socket face, inside the back wall
 const HOLES = B.holes.map(([x, y]) => [bx(x), by(y)]);
 const HOLE_R = B.hole_d / 2, PEG_R = HOLE_R - 0.2, POST_R = 2.6; // peg 0.2 mm smaller than the hole (rev C: 2.8 in 3.2)
@@ -95,7 +95,7 @@ for (const [a0, a1] of [[-xEnd, PLUG_X - 6.75], [PLUG_X + 6.75, xEnd]]) if (a1 -
 // USB-C tab that fills the cover notch below the opening. Full wall thickness, 12.6 wide, up to the plug recess;
 // then only the inner 1.2 mm (under the socket hole), 9.0 wide, up to 1.8 mm under the plug centre.
 // (rev C used the 9.0 x 1.2 step all the way down; here the tab is 15 mm tall, so its lower part is the full 2.2 x 12.6.)
-const TAB_LO = PLUG_Z - 3.75 - ZT, TAB_HI = PLUG_Z - 1.8 - ZT;
+const TAB_LO = PLUG_Z - RECESS_H - ZT, TAB_HI = PLUG_Z - 1.8 - ZT;
 baseAdd.push(box(PLUG_X - 6.3, PLUG_X + 6.3, OD / 2 - T, OD / 2, SPLIT - 0.01, TAB_LO));
 baseAdd.push(box(PLUG_X - 4.5, PLUG_X + 4.5, OD / 2 - T, SOCK, SPLIT - 0.01, TAB_HI));
 base = U(base, ...baseAdd);
@@ -106,7 +106,7 @@ const cut = [];
 // back wall, USB-C: inner 1.2 mm a 9.4 x (3.6 + 2 ZT) hole around the socket, outer 1.0 mm a 13 x (7.5 + 2 ZT) recess for the plug body;
 // below the plug recess the notch is 13 wide through the whole wall for the tab. All open at the bottom edge (no bridges).
 cut.push(box(PLUG_X - 4.7, PLUG_X + 4.7, OD / 2 - T - 0.5, SOCK + 0.01, SPLIT - 1, PLUG_Z + 1.8 + ZT));
-cut.push(box(PLUG_X - 6.5, PLUG_X + 6.5, SOCK - 0.01, OD / 2 + 1, SPLIT - 1, PLUG_Z + 3.75 + ZT));
+cut.push(box(PLUG_X - 6.5, PLUG_X + 6.5, SOCK - 0.01, OD / 2 + 1, SPLIT - 1, PLUG_Z + RECESS_H + ZT));
 cut.push(box(PLUG_X - 6.5, PLUG_X + 6.5, OD / 2 - T - 0.5, OD / 2 + 1, SPLIT - 1, TAB_LO + 0.2));
 // snap groove (0.45 deep, Z 4.85..5.55) and a 45° lead-in on the inside bottom edge
 cut.push(cavity(4.85, 5.55, 0.45));
@@ -230,7 +230,7 @@ info.interference_mm3 = report;
 
 // docs/revd-diy/shell.json for the design page (rev C format, plus the button cap and where it goes)
 if (!process.argv[2]) fs.writeFileSync(path.join(repo, 'docs/revd-diy/shell.json'), JSON.stringify({
-  note: `Twindesk rev D DIY case (DRAFT, DevKitC caliper check pending): binary STL files from hardware/shell (build_shell_revd_diy.mjs), base64. ` +
+  note: `Twindesk rev D DIY case: binary STL files from hardware/shell (build_shell_revd_diy.mjs), base64. ` +
     `Cover is in print orientation (top face down): flip it about X and lift it by top (${TOP.toFixed(1)} mm) to assemble. ` +
     `Button cap is in print orientation (upright, bottom at z 0, centred on x/y 0): move it to button_at to assemble.`,
   base: written.base.toString('base64'),
@@ -281,5 +281,8 @@ for (const [k, r] of Object.entries(report)) {
   const vals = typeof r === 'number' ? { [k]: r } : r;
   for (const [w, v] of Object.entries(vals)) if (v > 0.01) fail.push(`interference ${k} / ${w}: ${v} mm³`);
 }
+// 4. wall left above the USB-C plug recess
+{ const lip = TOP - (PLUG_Z + RECESS_H + ZT); console.log(`USB-C recess: ${lip.toFixed(2)} mm of wall above it`);
+  if (lip < RECESS_LIP - 0.01) fail.push(`only ${lip.toFixed(2)} mm of wall above the USB-C plug recess (want ${RECESS_LIP})`); }
 if (fail.length) { console.log('self-check FAILED:\n  ' + fail.join('\n  ')); process.exit(1); }
 console.log('self-check ok');

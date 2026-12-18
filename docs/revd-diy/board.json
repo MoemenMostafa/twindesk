@@ -1,7 +1,7 @@
 {
-  "status": "DRAFT — DevKitC caliper check pending; C3-Zero from Waveshare drawing + two 3D models",
+  "status": "C3-Zero measured 2026-12-17, DevKitC (clone) measured 2026-12-18; room for Espressif boards and clones",
   "note": "Twindesk rev D DIY carrier. mm, origin at the board bottom-left corner, +y to the back edge, z from the board top face. Written by schematic/revd-diy/place.pcb.js from the placed EasyEDA pads.",
-  "w": 82,
+  "w": 85,
   "d": 40,
   "holes": [
     [
@@ -9,7 +9,7 @@
       3.2
     ],
     [
-      78.8,
+      81.8,
       3.2
     ],
     [
@@ -17,16 +17,16 @@
       36.8
     ],
     [
-      78.8,
+      81.8,
       36.8
     ]
   ],
   "hole_d": 2.7,
   "usbc": {
-    "x": 67,
+    "x": 70,
     "y": 40,
-    "z_center": 13.9,
-    "z_tol": 0.4,
+    "z_center": 14.2,
+    "z_tol": 0,
     "overhang": 1.05,
     "edge": "back (y = d), plug enters along -y",
     "face_y": 41.05
@@ -49,16 +49,16 @@
     ]
   ],
   "c3_boot": {
-    "x": 62,
-    "y": 28.94,
-    "z": 14.8
+    "x": 64.8,
+    "y": 29,
+    "z": 15.1
   },
   "z_sums": {
     "under_dev_boards": "8.5 female header insulator + 2.5 male header plastic = 11.0",
-    "usbc_z_center": "11.0 + C3-Zero PCB + USB-C half height: 13.5 (3D model M2, 0.9 PCB) .. 14.3 (M1, 1.6 PCB); centre 13.9 +- 0.4",
+    "usbc_z_center": "11.0 + 1.6 C3-Zero PCB + 1.6 half of the 3.2 mm USB-C shell (measured: shell top 4.800000000000001 above the C3 underside) = 14.2",
     "button_top_z": "13.0 kinghelm KH-6X6X13H-TJ, board to actuator top",
     "led_top_z": "5.3 TOGIALED 3 mm LED, flange underside to dome top, flange seated on the board",
-    "c3_boot_z": "11.0 + 1.6 C3-Zero PCB + 2.2 BOOT actuator top (C3-Zero 3D model M1) = 14.8"
+    "c3_boot_z": "11.0 + 1.6 C3-Zero PCB + 2.5 BOOT switch (measured: top 4.1 above the C3 underside) = 15.1"
   },
   "cutouts": [
     {
@@ -70,28 +70,28 @@
     },
     {
       "what": "C3-Zero antenna slot",
-      "x0": 61.2,
+      "x0": 64.2,
       "y0": 11.5,
-      "x1": 72.8,
+      "x1": 75.8,
       "y1": 21.5
     }
   ],
   "devkit": {
     "x0": 1,
     "y0": 10.53,
-    "x1": 55.3,
+    "x1": 59.24,
     "y1": 38.47,
-    "pcb_x0": 7.04,
+    "pcb_x0": 4.14,
     "bottom_z": 11,
     "top_z_est": 15.7,
-    "note": "x0 is the antenna tip (module 18 mm wide, y 15.5-33.5); top_z_est = 11.0 + 1.6 PCB (estimate) + 3.1 WROOM-32E module height"
+    "note": "covers both kinds: x0 is the Espressif antenna tip (module 18 mm wide, y 15.5-33.5), pcb_x0 the clone PCB edge, x1 the clone USB end; top_z_est = 11.0 + 1.6 PCB + 3.1 WROOM-32E module height"
   },
   "c3": {
-    "x0": 58,
-    "y0": 16.3,
-    "x1": 76,
+    "x0": 61,
+    "y0": 16,
+    "x1": 79,
     "y1": 39.8,
     "bottom_z": 11,
-    "top_z": 15.91
+    "top_z": 15.8
   }
 }

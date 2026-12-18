@@ -498,19 +498,19 @@ footer{font-family:var(--f-mono);font-size:12px;color:var(--muted);border-top:1p
   <div class="two">
     <figure>
       <div class="fig" style="padding:8px"><img src="revd-diy/pcb.png" alt="Rev D carrier in EasyEDA, top copper above and bottom copper below: DevKit headers J1 and J2 along the front and back with the antenna notch in the left edge, C3-Zero headers J3 and J4 at the right with its USB-C at the back edge and the antenna slot below it, the two LEDs, resistors and the button along the front" style="width:100%;display:block;border-radius:6px"></div>
-      <figcaption>Carrier, 82 × 40 mm, 2 layers: top copper above, bottom copper below. The DevKit plugs into J1 and J2, the C3-Zero into J3 and J4. Both antenna ends sit over cut-outs with no copper, pointing away from each other.</figcaption>
+      <figcaption>Carrier, 85 × 40 mm, 2 layers: top copper above, bottom copper below. The DevKit plugs into J1 and J2, the C3-Zero into J3 and J4. Both antenna ends sit over cut-outs with no copper, pointing away from each other.</figcaption>
     </figure>
     <figure>
       <div class="fig" style="padding:8px"><img src="revd-diy/shell-top.png" alt="Rev D cover seen from above: TWINDESK, monitors marked 1 and 2 over their LED slits, the round button cap with a switch arrow, and a pinhole near the right" style="width:100%;aspect-ratio:900/470;object-fit:cover;object-position:top;display:block;border-radius:6px"></div>
-      <figcaption><b>Draft — dimensions pending a caliper check.</b> Cover from above: PC 1 and PC 2 marks over their LED slits, the printed button cap, and a pinhole over the C3-Zero's BOOT button for recovery.</figcaption>
+      <figcaption><b>Render from 2026-12-16, before the DevKitC was measured; the final case is 3 mm wider (90 × 45 × 26.9 mm).</b> Cover from above: PC 1 and PC 2 marks over their LED slits, the printed button cap, and a pinhole over the C3-Zero's BOOT button for recovery.</figcaption>
     </figure>
     <figure>
       <div class="fig" style="padding:8px"><img src="revd-diy/shell-side.png" alt="Rev D case, cover lifted off the base, seen from the back: the USB-C notch in the back wall, open at the bottom edge, and the stepped tab on the base below it" style="width:100%;aspect-ratio:900/470;object-fit:cover;object-position:top;display:block;border-radius:6px"></div>
-      <figcaption><b>Draft — dimensions pending a caliper check.</b> Cover lifted off the base, seen from the back. The only port is the C3-Zero's USB-C: a notch open at the bottom edge, filled below the plug by a stepped tab on the base.</figcaption>
+      <figcaption><b>Render from 2026-12-16, before the DevKitC was measured; the final case is 3 mm wider (90 × 45 × 26.9 mm).</b> Cover lifted off the base, seen from the back. The only port is the C3-Zero's USB-C: a notch open at the bottom edge, filled below the plug by a stepped tab on the base.</figcaption>
     </figure>
     <figure>
       <div class="fig" style="padding:8px"><img src="revd-diy/shell-print.png" alt="Rev D base, cover and button cap as printed: base flat, cover upside down, cap upright" style="width:100%;aspect-ratio:900/470;object-fit:cover;object-position:top;display:block;border-radius:6px"></div>
-      <figcaption><b>Draft — dimensions pending a caliper check.</b> As printed: base flat, cover top-face-down, button cap upright. No supports.</figcaption>
+      <figcaption><b>Render from 2026-12-16, before the DevKitC was measured; the final case is 3 mm wider (90 × 45 × 26.9 mm).</b> As printed: base flat, cover top-face-down, button cap upright. No supports.</figcaption>
     </figure>
   </div>
   <div class="two">
@@ -523,17 +523,18 @@ footer{font-family:var(--f-mono);font-size:12px;color:var(--muted);border-top:1p
           <tr><td>1</td><td>Tactile switch 6 × 6 mm, 13 mm tall</td><td>SW1</td><td>C2837523</td></tr>
           <tr><td>1</td><td>LED 3 mm green, diffused (PC 1)</td><td>D1</td><td>C330747</td></tr>
           <tr><td>1</td><td>LED 3 mm blue, diffused (PC 2)</td><td>D2</td><td>C330760</td></tr>
-          <tr><td>2</td><td>330 Ω resistor, ¼ W, axial</td><td>R1, R2</td><td>C61290</td></tr>
-          <tr><td>2</td><td>1 kΩ resistor, ¼ W, axial</td><td>R3, R4</td><td>C66649</td></tr>
-          <tr><td>1</td><td>1N5822 Schottky diode, 3 A</td><td>D3</td><td>C2476</td></tr>
+          <tr><td>3</td><td>330 Ω resistor, ¼ W, axial</td><td>R1, R2, R3</td><td>C61290</td></tr>
+          <tr><td>1</td><td>1 kΩ resistor, ¼ W, axial</td><td>R4</td><td>C66649</td></tr>
+          <tr><td>1</td><td>LM66100 ideal diode, SC-70-6 (on the board from JLCPCB)</td><td>U1</td><td>C2869734</td></tr>
+          <tr><td>1</td><td>1 µF capacitor, 0603 (on the board from JLCPCB)</td><td>C1</td><td>C15849</td></tr>
         </tbody>
       </table>
     </div>
     <ul class="guards">
-      <li><span class="pill">buyer adds</span><span>An Espressif ESP32-DevKitC V4 (38 pins, WROOM-32E) and a Waveshare ESP32-C3-Zero. DevKit clones differ in width and pinout, so the guide names this exact board.</span></li>
-      <li><span class="pill">printed</span><span>Base, cover and button cap, 87 × 45 × 27.0 mm in PETG. Made like revs A–C: cover printed top-face-down, one port notch open at its edge, snap rail, no screws.</span></li>
-      <li><span class="pill">one cable</span><span>The C3-Zero's USB-C powers both boards; D3 feeds the DevKit's 5V pin. The C3 also passes its USB console through to the ESP32 and can put it into its bootloader, so setup and updates use the same cable.</span></li>
-      <li><span class="pill">status</span><span>Routed on 2 layers, design rule check 0 errors. Gerbers exported, nothing ordered. Header heights and pin positions come from the makers' drawings; the C3-Zero's heights from two 3D models, with the case's USB-C opening sized for both. A caliper check of the DevKitC comes before the order and before the case is final.</span></li>
+      <li><span class="pill">buyer adds</span><span>An ESP32-DevKitC V4 (38 pins; Espressif's, or a clone up to 55.1 mm long with the same pin order) and a Waveshare ESP32-C3-Zero. Some clones differ in width and pinout, so the guide has a check.</span></li>
+      <li><span class="pill">printed</span><span>Base, cover and button cap, 90 × 45 × 26.9 mm in PETG. Made like revs A–C: cover printed top-face-down, one port notch open at its edge, snap rail, no screws.</span></li>
+      <li><span class="pill">one cable</span><span>The C3-Zero's USB-C powers both boards; U1, an ideal diode, feeds the DevKit's 5V pin. The C3 also passes its USB console through to the ESP32 and can put it into its bootloader, so setup and updates use the same cable.</span></li>
+      <li><span class="pill">status</span><span>Routed on 2 layers, design rule check 0 errors. Gerbers and the assembly files for U1 and C1 exported, nothing ordered yet. Both dev boards measured with calipers; the carrier leaves room for Espressif's DevKitC and the longer clones.</span></li>
       <li><span class="pill">files</span><span><span class="mono">schematic/revd-diy/</span>, <span class="mono">hardware/easyeda-revd-diy/</span>, <span class="mono">hardware/jlcpcb-revd-diy/</span> (Gerbers and order notes), <span class="mono">hardware/shell/build_shell_revd_diy.mjs</span> (base, cover and button STLs) and <span class="mono">hardware/revd-diy-kit/PACKING_LIST.md</span>.</span></li>
     </ul>
   </div>
@@ -950,7 +951,7 @@ footer{font-family:var(--f-mono);font-size:12px;color:var(--muted);border-top:1p
   </div>
   <ol class="steps">
     <li>Draw the schematic with parts from the built-in JLCPCB library, so every part already has its catalogue number. Pick "Basic" parts where you can, and check stock.</li>
-    <li>Set the board outline to <span class="rev-a rev-b">96 × 58 mm</span><span class="rev-c">96 × 46 mm</span><span class="rev-d">82 × 40 mm</span>. Set the design rules to 0.15 mm traces and spacing, and 0.3 / 0.6 mm vias.</li>
+    <li>Set the board outline to <span class="rev-a rev-b">96 × 58 mm</span><span class="rev-c">96 × 46 mm</span><span class="rev-d">85 × 40 mm</span>. Set the design rules to 0.15 mm traces and spacing, and 0.3 / 0.6 mm vias.</li>
     <li>Place parts as shown above. Draw the antenna keep-out and the 3 mm isolation gap as no-copper areas on both layers, then add a ground fill to each layer.</li>
     <li>Check the board in the 3D view. Export it with <span class="mono">Export → 3D File (STEP)</span> and model the shell around the real connector positions.</li>
     <li>Order from inside EasyEDA Pro with PCB Assembly on. Choose ENIG. In JLCPCB's placement preview, check the rotation of every chip and the ESP32 module before paying.</li>
@@ -1151,36 +1152,38 @@ const TRACES_B=[
  {pts:[[35.5,31],[35.5,32.3],[31.1,32.3],[31.1,40],[33.45,40]],pair:.35},
  {pts:[[18.5,23.3],[29.9,23.3],[29.9,46],[33.45,46]],pair:.4,lab:'ESP EN/IO0',lx:25,ly:22.4}
 ];
-/* rev D DIY kit: an ESP32-DevKitC V4 and an ESP32-C3-Zero plug into an 82 x 40 mm through-hole carrier
-   (numbers from docs/revd-diy/board.json and schematic/revd-diy/place.pcb.js; DRAFT, DevKitC caliper check pending).
+/* rev D DIY kit: an ESP32-DevKitC V4 and an ESP32-C3-Zero plug into an 85 x 40 mm carrier
+   (numbers from docs/revd-diy/board.json and schematic/revd-diy/place.pcb.js; both dev boards measured with calipers).
    The board layout drawing is not drawn for rev D; the 3D view uses these parts, the dev boards as simple blocks */
-const RD={notch:[0,15,10,34],slot:[61.2,11.5,72.8,21.5],holes:[[3.2,3.2],[78.8,3.2],[3.2,36.8],[78.8,36.8]],
-  j1:n=>[8.34+(n-1)*2.54,11.8],j2:n=>[8.34+(n-1)*2.54,37.2],j3:n=>[59.38,38.21-(n-1)*2.54],j4:n=>[74.62,38.21-(n-1)*2.54]};
+const RD={notch:[0,15,10,34],slot:[64.2,11.5,75.8,21.5],holes:[[3.2,3.2],[81.8,3.2],[3.2,36.8],[81.8,36.8]],
+  j1:n=>[8.34+(n-1)*2.54,11.8],j2:n=>[8.34+(n-1)*2.54,37.2],j3:n=>[62.38,38.21-(n-1)*2.54],j4:n=>[77.62,38.21-(n-1)*2.54]};
 const P_D=[
  {ref:'J1',name:'Female header 1 × 19, DevKit front row',x:7.07,y:10.53,w:48.26,d:2.54,h:8.5,kind:'fhdr'},
  {ref:'J2',name:'Female header 1 × 19, DevKit back row',x:7.07,y:35.93,w:48.26,d:2.54,h:8.5,kind:'fhdr'},
- {ref:'J3',name:'Female header 1 × 9, C3-Zero',x:58.11,y:16.62,w:2.54,d:22.86,h:8.5,kind:'fhdr'},
- {ref:'J4',name:'Female header 1 × 9, C3-Zero',x:73.35,y:16.62,w:2.54,d:22.86,h:8.5,kind:'fhdr'},
- {ref:'A1',name:'ESP32-DevKitC V4, plugs in',x:1,y:10.53,w:54.3,d:27.94,h:15.7,kind:'devkit'},
- {ref:'A2',name:'ESP32-C3-Zero, plugs in',x:58,y:16.3,w:18,d:23.5,h:15.91,kind:'c3'},
+ {ref:'J3',name:'Female header 1 × 9, C3-Zero',x:61.11,y:16.62,w:2.54,d:22.86,h:8.5,kind:'fhdr'},
+ {ref:'J4',name:'Female header 1 × 9, C3-Zero',x:76.35,y:16.62,w:2.54,d:22.86,h:8.5,kind:'fhdr'},
+ {ref:'A1',name:'ESP32-DevKitC V4 (a 55 mm clone shown), plugs in',x:4.14,y:10.53,w:55.1,d:27.94,h:15.7,kind:'devkit'},
+ {ref:'A2',name:'ESP32-C3-Zero, plugs in',x:61,y:16,w:18,d:23.8,h:15.8,kind:'c3'},
  {ref:'SW1',name:'Button, 13 mm tall',x:47,y:2.4,w:6,d:6,h:13,kind:'tact13'},
  {ref:'LED1',name:'D1, PC 1 LED, 3 mm green',x:24.02,y:5.3,w:3,d:3,h:5.3,kind:'led3',col:'#38d27a'},
  {ref:'LED2',name:'D2, PC 2 LED, 3 mm blue',x:37.52,y:5.3,w:3,d:3,h:5.3,kind:'led3',col:'#4aa3ff'},
  {ref:'R1',name:'330 Ω',x:13.75,y:2.4,w:10.5,d:0,h:2.4,kind:'axial',L:6.3},
  {ref:'R2',name:'330 Ω',x:27.25,y:2.4,w:10.5,d:0,h:2.4,kind:'axial',L:6.3},
- {ref:'R3',name:'1 kΩ',x:18.5,y:33,w:10.5,d:0,h:2.4,kind:'axial',L:6.3},
+ {ref:'R3',name:'330 Ω',x:18.5,y:33,w:10.5,d:0,h:2.4,kind:'axial',L:6.3},
  {ref:'R4',name:'1 kΩ',x:15.96,y:29.5,w:10.5,d:0,h:2.4,kind:'axial',L:6.3},
- {ref:'D3',name:'D3, 1N5822, band toward the DevKit 5V pin',x:50.5,y:32.12,w:0,d:-15.24,h:5.3,kind:'axial',L:9.5,diode:true}
+ {ref:'U1',name:'U1, LM66100 ideal diode (SC-70-6), factory-fitted',x:57.45,y:12.25,w:1.3,d:2.0,h:1.0,kind:'ic'},
+ {ref:'C1',name:'C1, 1 µF (0603), factory-fitted',x:60.5,y:11.4,w:0.8,d:1.6,h:0.8,kind:'cap'}
 ];
 /* top-layer tracks from place.pcb.js */
 const TRACES_D=[
  [[24.25,2.4],[24.25,6.8]],[[37.75,2.4],[37.75,6.8]],
  [RD.j1(9),[28.66,9.6],[13.75,9.6],[13.75,2.4]],[RD.j1(10),[31.2,8.5],[27.25,4.55],[27.25,2.4]],
  [RD.j2(5),[18.5,33]],[RD.j2(4),[15.96,29.5]],
- [[29,33],[42.5,19.5],[57.77,19.5],RD.j3(9)],[[26.46,29.5],[42.63,13.33],[42.63,9.6],[76.5,9.6],[76.5,17.89],RD.j4(9)],
- [RD.j2(14),[41.36,35],[54.36,22],[57.81,22],RD.j3(8)]].map(pts=>({pts,w:.25}))
- .concat([{pts:[[50.5,32.12],[52.5,34.12],[55.29,34.12],RD.j3(1)],w:.8},{pts:[[50.5,16.88],[54.06,13.32],RD.j1(19)],w:.8}]);
-const VIAS_D=[[8,7],[20,6.5],[34,4.6],[44,5],[57.5,2],[68,6],[80,12],[80,25],[79.5,31.5],[13,20],[13,33.5],[22,22],[30,16],[39.5,20],[40,32.5],[47,24.5],[56.5,32],[58,14],[66,24],[70,30],[64,36],[36,34],[25,36]];
+ [[29,33],[42.5,19.5],[60.77,19.5],RD.j3(9)],[[26.46,29.5],[42.63,13.33],[42.63,9.6],[79.5,9.6],[79.5,17.89],RD.j4(9)],
+ [RD.j2(14),[41.36,35],[54.36,22],[60.81,22],RD.j3(8)],[[59.2,13.9],[59.2,15.3],[55.9,15.3],[55.9,12.6]]].map(pts=>({pts,w:.25}))
+ .concat([{pts:[RD.j3(1),[63.9,36.7],[66.2,34.4],[79.4,34.4],[81.2,32.6],[81.2,12]],w:.4},{pts:[[60.9,10.5],[60.9,11.5]],w:.4},
+  {pts:[[60.9,11.5],[59.2,11.5],[59.2,12.6]],w:.3},{pts:[[57,12.6],[55.9,12.6]],w:.3},{pts:[[55.9,12.6],RD.j1(19)],w:.8},{pts:[[57,13.25],[59.2,13.25],[60.9,12.9]],w:.3}]);
+const VIAS_D=[[8,7],[20,6.5],[34,4.6],[44,5],[60.5,2],[71,6],[83,12],[83,25],[82.5,29.5],[13,20],[13,33.5],[22,22],[30,16],[39.5,20],[40,32.5],[47,24.5],[59.5,32],[62.3,13.6],[69,24],[73,30],[67,37.5],[36,34],[25,36],[81.2,12],[60.9,10.5]];
 const REVS={
  a:{P:P_A,TRACES:TRACES_A,ports:[['PWR',24.45],['PC 1',42.45],['PC 2',81.45]],silk:[['PWR',19,55],['PC 1',37,55],['PC 2',76,55]],
     rev:'REV A',side:[[63.6,47],[71.4,47]],logo:[6.5,37],d:58,holes:HOLES_AB,sec:true,
@@ -1194,10 +1197,10 @@ const REVS={
     rev:'REV C',side:[[63.6,44],[71.2,44]],logo:[13.5,42.6],d:46,holes:HOLES_C,sec:false,stl:'revc/shell.json',slits:[[-23.5,-20],[-19.5,-20]],pin:[],lift:0,shift:0,
     dims:['96 × 46 × 1.6 mm, 2 layers','101 × 51 × 16.3 mm, PETG'],
     tb:['KM-01 · Rev C','2026-12-11','88, SMT by JLCPCB','88 parts, assembled by JLCPCB'],portView:{theta:-1.25,phi:1.2,r:230}},
- d:{P:P_D,TRACES:TRACES_D,ports:[],silk:[['PC 1',20.4,6.8],['PC 2',35,6.8],['BUTTON',56.4,5.4]],rev:'REV D',side:[],logo:[0,0],w:82,d:40,holes:RD.holes,vias:VIAS_D,sec:false,noTop:true,
-    stl:'revd-diy/shell.json',slits:[[-15.48,-13.2],[-1.98,-13.2]],pin:[],lift:0,shift:0,
-    dims:['82 × 40 × 1.6 mm, 2 layers','87 × 45 × 27.0 mm, PETG'],
-    tb:['KM-01 · Rev D','2026-12-13','12 through-hole + 2 plug-in dev boards','DIY kit, draft: two dev boards on a through-hole carrier']}
+ d:{P:P_D,TRACES:TRACES_D,ports:[],silk:[['PC 1',20.4,6.8],['PC 2',35,6.8],['BUTTON',56.4,5.4]],rev:'REV D',side:[],logo:[0,0],w:85,d:40,holes:RD.holes,vias:VIAS_D,sec:false,noTop:true,
+    stl:'revd-diy/shell.json',slits:[[-16.98,-13.2],[-3.48,-13.2]],pin:[],lift:0,shift:0,
+    dims:['85 × 40 × 1.6 mm, 2 layers','90 × 45 × 26.9 mm, PETG'],
+    tb:['KM-01 · Rev D','2026-12-18','11 through-hole + 2 SMD by JLCPCB + 2 plug-in dev boards','DIY kit: two dev boards on a carrier, U1 and C1 factory-fitted']}
 };
 let RV=REVS.a,P=RV.P,TRACES=RV.TRACES;
 /* rev B: a 14 mm notch under each RP2040-Zero, open to the back edge: [x0, y0, x1], running to y = B.d */
