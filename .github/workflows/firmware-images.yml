@@ -1,0 +1,38 @@
+name: Firmware images
+
+# Builds the rev D flasher images with firmware/release.sh: first-flash and update images for the
+# ESP32 and the ESP32-C3, plus the browser flasher's manifests. Called by pages.yml and release.yml.
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    name: Rev D flasher images
+    runs-on: ubuntu-24.04
+    container: espressif/idf:v5.5.6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the apps report `git describe` as their version
+      - name: Trust the checkout (the container runs as another user)
+        run: git config --global --add safe.directory '*'
+      - name: Apply the Twindesk ESP-IDF patch
+        shell: bash
+        run: git -C "$IDF_PATH" apply "$GITHUB_WORKSPACE/firmware/patches/esp-idf-5.5.6-peer-conn-params-hook.patch"
+      - name: Build both firmwares and the flasher images
+        shell: bash
+        run: |
+          . "$IDF_PATH/export.sh" >/dev/null
+          bash firmware/release.sh
+      - name: Keep the images and manifests
+        uses: actions/upload-artifact@v4
+        with:
+          name: flash-images
+          path: |
+            firmware/flash/*.bin
+            firmware/flash/manifest-*.json
+          if-no-files-found: error

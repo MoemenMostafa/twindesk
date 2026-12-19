@@ -1,0 +1,71 @@
+name: Pages
+
+# Publishes https://moemenmostafa.github.io/twindesk/ :
+#   /        the setup page (setup/)
+#   /flash/  the browser flasher (firmware/flash/) with freshly built firmware images
+# Pull requests build the site to check it; only main deploys it.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "setup/**"
+      - "firmware/**"
+      - ".github/workflows/pages.yml"
+      - ".github/workflows/firmware-images.yml"
+  pull_request:
+    paths:
+      - "setup/**"
+      - "firmware/flash/**"
+      - "firmware/release.sh"
+      - ".github/workflows/pages.yml"
+      - ".github/workflows/firmware-images.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  images:
+    uses: ./.github/workflows/firmware-images.yml
+
+  site:
+    name: Assemble the site
+    needs: images
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: flash-images
+          path: images
+      - name: Setup page at the root, flasher under /flash/
+        run: |
+          mkdir -p _site/flash
+          cp -r setup/. _site/
+          cp firmware/flash/index.html _site/flash/
+          cp images/*.bin images/manifest-*.json _site/flash/
+          touch _site/.nojekyll
+          ls -lR _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+  deploy:
+    name: Deploy
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: site
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

@@ -16,6 +16,9 @@
 and it carries on onto the other computer, with the keyboard following. Nothing to install on the PCs,
 no cables to them, and it works with Windows, macOS and Linux.
 
+Software switches such as Deskflow, Barrier or Synergy need an app on every PC, and many work laptops
+don't allow that. Twindesk is a small box instead: to each PC it is just a Bluetooth keyboard and mouse.
+
 Twindesk is open source and open hardware: firmware, PC helper apps, board and case are all in this
 repository. Rev D, the current revision, is a DIY kit built from two off-the-shelf ESP32 dev boards on
 a small through-hole carrier.
@@ -35,7 +38,7 @@ a small through-hole carrier.
 - **Your own keyboard and mouse.** Bluetooth Classic and Bluetooth LE keyboards and mice pair to the
   switch, not to the PCs.
 - **Any desk.** PC 1 left or right of PC 2, any screen sizes, any OS mix. Set up once from the
-  [setup page](setup/), or let the small helper app for macOS or Linux report the screen and OS.
+  [setup page](https://moemenmostafa.github.io/twindesk/), or let the small helper app for macOS or Linux report the screen and OS.
 - **One cable.** A single USB-C cable powers the box; the same cable updates both chips.
 
 **Limits:** Bluetooth keyboards don't work in a PC's BIOS, boot menu or disk-unlock screen, each PC
@@ -80,6 +83,7 @@ picture, with a 3D view of the board and case (download it and open it in a brow
 | | Route | Start here |
 |---|---|---|
 | 🔧 | **Build the kit:** solder a handful of through-hole parts on the carrier, plug in an ESP32-DevKitC V4 and an ESP32-C3-Zero, flash both | [Build guide](docs/guide/build-guide.md) |
+| ⚡ | **Flash it:** both chips from Chrome or Edge, nothing to install, or download the files from the latest release | [Browser flasher](https://moemenmostafa.github.io/twindesk/flash/) · [Releases](https://github.com/MoemenMostafa/twindesk/releases/latest) |
 | 🖥️ | **Use it:** pair the keyboard, mouse and both PCs, set up your desk | [User guide](docs/guide/user-guide.md) |
 | 🏭 | **Make your own boards:** Gerbers and order notes for JLCPCB | [`hardware/jlcpcb-revd-diy/`](hardware/jlcpcb-revd-diy/ORDER_NOTES.md) |
 
@@ -93,16 +97,19 @@ picture, with a 3D view of the board and case (download it and open it in a brow
 | ⚠️ | Case: drawn from caliper measurements of both dev boards, **not printed yet** |
 | ⏳ | Windows: pairs as a standard Bluetooth keyboard and mouse; not yet tested in daily use |
 
+⭐ **Star or watch the repo to follow along:** the first carrier boards are being ordered, and build
+photos and test results will land here.
+
 ## Repository
 
 | Folder | What's in it |
 |---|---|
 | [`firmware/esp32-revd/`](firmware/esp32-revd/) | Rev D, ESP32: keyboard and mouse host, edge switching (`km_core`), console |
 | [`firmware/c3-revd/`](firmware/c3-revd/) | Rev D, ESP32-C3: Bluetooth LE keyboard + mouse to both PCs, console bridge for flashing |
-| [`firmware/flash/`](firmware/flash/) | Browser flasher page and firmware manifests |
+| [`firmware/flash/`](firmware/flash/) | Browser flasher page and firmware manifests ([live](https://moemenmostafa.github.io/twindesk/flash/)); `release.sh` builds the images |
 | [`firmware/tests/`](firmware/tests/) | Host tests for the shared logic (`make -C firmware/tests run`) |
 | [`helper/`](helper/) | Twindesk helper apps for macOS (menu bar) and Linux (top bar) |
-| [`setup/`](setup/) | Setup page: tell the switch about your desk from any browser |
+| [`setup/`](setup/) | Setup page: tell the switch about your desk from any browser ([live](https://moemenmostafa.github.io/twindesk/)) |
 | [`schematic/revd-diy/`](schematic/revd-diy/) | Rev D netlist and placement scripts, the source of truth for the carrier |
 | [`hardware/easyeda-revd-diy/`](hardware/easyeda-revd-diy/), [`hardware/jlcpcb-revd-diy/`](hardware/jlcpcb-revd-diy/) | Rev D EasyEDA Pro project, Gerbers and order notes |
 | [`hardware/revd-diy-kit/`](hardware/revd-diy-kit/) | Kit packing list |
