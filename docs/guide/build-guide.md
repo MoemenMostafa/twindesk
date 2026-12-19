@@ -345,7 +345,8 @@ Each board has two files:
 | ESP32-C3-Zero | `twindesk-c3.bin` | `twindesk-c3-app.bin` |
 | ESP32-DevKitC | `twindesk-esp32.bin` | `twindesk-esp32-app.bin` |
 
-Download location: to be confirmed (planned: a release page next to the setup page). To build them
+Download them from the [latest release](https://github.com/MoemenMostafa/twindesk/releases/latest),
+or skip the download and use the browser flasher (8.2), which has them built in. To build them
 yourself from the repository, run `bash firmware/release.sh`. It needs ESP-IDF 5.5 and writes all
 four files and the flasher's manifests into `firmware/flash/`.
 
@@ -357,8 +358,9 @@ commands below, with `0x10000` and the `-app.bin` file; on the flash page, the *
 
 ### 8.2 Way A: browser flasher (boards off the carrier)
 
-The browser flasher is the page `firmware/flash/index.html`. Its public address is to be
-confirmed. Until then, serve it on your own computer:
+Open the browser flasher at <https://moemenmostafa.github.io/twindesk/flash/> in Chrome or Edge.
+It always carries the firmware built from the latest `main`. To use files you built yourself, serve
+the page `firmware/flash/index.html` on your own computer instead:
 
 ```bash
 cd firmware/flash          # the two .bin files must be in this folder
