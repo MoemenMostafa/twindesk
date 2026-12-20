@@ -500,8 +500,9 @@ If you did, type `~run` and press Enter, or unplug the switch and plug it in aga
 
 The switch has two boards, each with its own firmware: the ESP32-DevKitC and the ESP32-C3-Zero.
 Each firmware comes as two files. The full steps are in section 8 of the
-[build guide](build-guide.md#8-flash-both-chips). Where buyers download new firmware files is to be
-confirmed.
+[build guide](build-guide.md#8-flash-both-chips). New firmware files are on the
+[releases page](https://github.com/MoemenMostafa/twindesk/releases/latest), and the
+[browser flasher](https://moemenmostafa.github.io/twindesk/flash/) always has the latest.
 
 | File | Use it for | Pairings and settings |
 |---|---|---|

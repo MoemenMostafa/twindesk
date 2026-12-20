@@ -1,0 +1,45 @@
+name: Release
+
+# Push a tag such as v0.1.0 to make a GitHub release with the four rev D firmware images and the
+# flasher manifests attached, so anyone can download them without building.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    uses: ./.github/workflows/firmware-images.yml
+
+  release:
+    name: Publish the release
+    needs: images
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: flash-images
+          path: images
+      - name: Create the release with the images attached
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" images/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Twindesk $GITHUB_REF_NAME" \
+            --generate-notes \
+            --notes "Firmware for rev D. Easiest: flash in the browser at https://moemenmostafa.github.io/twindesk/flash/ (Chrome or Edge).
+
+          | File | Board | Use |
+          |---|---|---|
+          | \`twindesk-c3.bin\` | ESP32-C3-Zero | First flash, at 0x0 (wipes pairings) |
+          | \`twindesk-esp32.bin\` | ESP32-DevKitC | First flash, at 0x0 (wipes pairings) |
+          | \`twindesk-c3-app.bin\` | ESP32-C3-Zero | Update, at 0x10000 (keeps pairings) |
+          | \`twindesk-esp32-app.bin\` | ESP32-DevKitC | Update, at 0x10000 (keeps pairings) |
+
+          Command-line steps: docs/guide/build-guide.md, section 8."
