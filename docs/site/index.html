@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twindesk: one Bluetooth keyboard and mouse for two computers</title>
+<meta name="description" content="Twindesk is an open source, open hardware box that shares one Bluetooth keyboard and mouse between two computers. Move the pointer past the screen edge and it carries on onto the other PC. Nothing is installed on the PCs.">
+<link rel="canonical" href="https://moemenmostafa.github.io/twindesk/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#192128">
+<!-- Google Search Console: paste the <meta name="google-site-verification" content="..."> tag on the next line. -->
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Twindesk">
+<meta property="og:title" content="Twindesk: one Bluetooth keyboard and mouse for two computers">
+<meta property="og:description" content="Move the pointer past the screen edge and it carries on onto the other computer, with the keyboard following. Nothing is installed on the PCs. Open source ESP32 + ESP32-C3 DIY kit.">
+<meta property="og:url" content="https://moemenmostafa.github.io/twindesk/">
+<meta property="og:image" content="https://moemenmostafa.github.io/twindesk/media/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Render of the Twindesk rev D box pulled apart: printed cover, carrier board with the two ESP32 boards, and base, next to the text: One Bluetooth keyboard and mouse for two computers. No software on the PCs.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Twindesk: one Bluetooth keyboard and mouse for two computers">
+<meta name="twitter:description" content="Move the pointer past the screen edge and it carries on onto the other computer, with the keyboard following. Nothing is installed on the PCs. Open source ESP32 + ESP32-C3 DIY kit.">
+<meta name="twitter:image" content="https://moemenmostafa.github.io/twindesk/media/social-preview.png">
+<meta name="twitter:image:alt" content="Render of the Twindesk rev D box pulled apart: printed cover, carrier board with the two ESP32 boards, and base, next to the text: One Bluetooth keyboard and mouse for two computers. No software on the PCs.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://moemenmostafa.github.io/twindesk/#page",
+      "url": "https://moemenmostafa.github.io/twindesk/",
+      "name": "Twindesk: one Bluetooth keyboard and mouse for two computers",
+      "about": { "@id": "https://moemenmostafa.github.io/twindesk/#product" }
+    },
+    {
+      "@type": "Product",
+      "@id": "https://moemenmostafa.github.io/twindesk/#product",
+      "name": "Twindesk",
+      "description": "One Bluetooth keyboard and mouse for two computers. Move the mouse past the edge of one screen and it carries on onto the other computer, with the keyboard following. Nothing to install on the PCs, no cables to them, and it works with Windows, macOS and Linux. Open source and open hardware; rev D is a DIY kit built from an ESP32-DevKitC V4 and an ESP32-C3-Zero on a small through-hole carrier.",
+      "category": "Keyboard and mouse switch",
+      "image": "https://moemenmostafa.github.io/twindesk/media/social-preview.png",
+      "url": "https://moemenmostafa.github.io/twindesk/",
+      "sameAs": ["https://github.com/MoemenMostafa/twindesk"],
+      "additionalProperty": [
+        { "@type": "PropertyValue", "name": "Firmware and apps license", "value": "GPL-3.0" },
+        { "@type": "PropertyValue", "name": "Board and case license", "value": "CERN-OHL-S-2.0" },
+        { "@type": "PropertyValue", "name": "Documentation license", "value": "CC BY-SA 4.0" }
+      ],
+      "subjectOf": {
+        "@type": "SoftwareSourceCode",
+        "name": "Twindesk firmware, helper apps and hardware design files",
+        "codeRepository": "https://github.com/MoemenMostafa/twindesk",
+        "license": "https://github.com/MoemenMostafa/twindesk/blob/main/LICENSE.md"
+      }
+    }
+  ]
+}
+</script>
+<script>
+  // The setup tool used to live at this address. Old links that carry its settings (?pc=2&os=win)
+  // go straight to its new place under setup/.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    if (q.has('pc') || q.has('os') || q.has('other')) location.replace('setup/' + location.search);
+  })();
+</script>
+<style>
+  :root {
+    --hero: #192128; --hero-fg: #eef2f6; --hero-muted: #a9b4bf; --hero-line: #2c3640;
+    --bg: #ffffff; --fg: #15191d; --muted: #5d6874; --line: #e3e7eb; --card: #f4f6f8; --card-2: #eaeef2;
+    --accent: #2f7cf6; --accent-fg: #ffffff; --pc1: #2ea043; --pc2: #2f7cf6; --warn: #c27c0e; --soft: #eaf2ff;
+    --radius: 14px;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #11161b; --fg: #e8edf2; --muted: #98a3ae; --line: #252d35; --card: #192128; --card-2: #212a33;
+      --accent: #4c93ff; --soft: #16263d; --warn: #e0a43a;
+    }
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+         font: 17px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; -webkit-font-smoothing: antialiased; }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .wrap { max-width: 68rem; margin: 0 auto; padding: 0 1.5rem; }
+  h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); line-height: 1.2; letter-spacing: -.01em; margin: 0 0 .75rem; }
+  h3 { font-size: 1.05rem; margin: 0 0 .35rem; }
+  p { margin: 0 0 1rem; }
+  .hero .eyebrow, .eyebrow { display: inline-block; font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+             color: var(--accent); margin-bottom: .6rem; }
+  section { padding: 5rem 0; }
+  section + section { border-top: 1px solid var(--line); }
+  .intro { max-width: 40rem; color: var(--muted); font-size: 1.08rem; margin-bottom: 2.5rem; }
+
+  /* Top bar and hero */
+  .setup-bar { background: #0f1418; color: var(--hero-muted); font-size: .9rem; text-align: center; padding: .55rem 1rem; }
+  .setup-bar a { color: #fff; font-weight: 600; }
+  .hero { background: var(--hero); color: var(--hero-fg); overflow: hidden; }
+  .nav { display: flex; align-items: center; justify-content: space-between; padding: 1.25rem 0; }
+  .brand { color: #fff; font-weight: 800; font-size: 1.15rem; letter-spacing: .02em; display: flex; align-items: center; gap: .55rem; }
+  .brand:hover { text-decoration: none; }
+  .brand img { width: 32px; height: 32px; display: block; }
+  .nav ul { list-style: none; display: flex; gap: 1.5rem; margin: 0; padding: 0; font-size: .95rem; }
+  .nav ul a { color: var(--hero-muted); }
+  .nav ul a:hover { color: #fff; text-decoration: none; }
+  .hero-grid { display: grid; grid-template-columns: 1fr 1.05fr; gap: 2rem; align-items: center; padding: 2.5rem 0 4rem; }
+  .hero h1 { font-size: clamp(2.3rem, 5vw, 3.6rem); line-height: 1.07; letter-spacing: -.025em; margin: 0 0 1.25rem; }
+  .hero .sub { color: var(--hero-muted); font-size: 1.18rem; max-width: 32rem; margin-bottom: 2rem; }
+  .btns { display: flex; flex-wrap: wrap; gap: .75rem; }
+  .btn { display: inline-flex; align-items: center; gap: .5rem; font-weight: 600; font-size: .98rem; padding: .8rem 1.25rem;
+         border-radius: 10px; border: 1px solid transparent; transition: transform .15s ease, background .15s ease; }
+  .btn:hover { text-decoration: none; transform: translateY(-1px); }
+  .btn.primary { background: var(--accent); color: var(--accent-fg); }
+  .btn.primary:hover { background: #2569d6; }
+  .btn.ghost { color: #fff; border-color: #3a4652; }
+  .btn.ghost:hover { background: #222c35; }
+  .chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 2rem; padding: 0; list-style: none; }
+  .chips li { font-size: .82rem; color: var(--hero-muted); border: 1px solid var(--hero-line); border-radius: 999px; padding: .25rem .7rem; }
+  .hero figure { margin: 0; }
+  .hero figure img { width: 115%; max-width: none; margin: 0 -15% 0 0; height: auto; display: block; }
+  .hero-grid > div { position: relative; z-index: 1; }
+  .hero figcaption { color: #7d8995; font-size: .82rem; text-align: center; margin-top: -.5rem; }
+
+  /* Problem */
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+  .compare > div { border-radius: var(--radius); padding: 1.75rem; background: var(--card); border: 1px solid var(--line); }
+  .compare > div.tw { background: var(--soft); border-color: transparent; }
+  .compare .tag { font-size: .8rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+  .compare .tw .tag { color: var(--accent); }
+  .compare h3 { font-size: 1.25rem; margin: .4rem 0 .9rem; }
+  .compare ul { margin: 0; padding: 0; list-style: none; }
+  .compare li { padding: .4rem 0 .4rem 1.75rem; position: relative; }
+  .compare li::before { position: absolute; left: 0; top: .4rem; font-weight: 700; }
+  .compare .sw li::before { content: "\2715"; color: var(--muted); }
+  .compare .tw li::before { content: "\2713"; color: var(--accent); }
+
+  /* How it works diagram */
+  .flow { display: grid; grid-template-columns: 1fr auto 2.2fr auto 1fr; align-items: center; gap: .75rem; margin-bottom: 2.5rem; }
+  .node { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 1rem 1.1rem; text-align: center; }
+  .node small { display: block; color: var(--muted); font-size: .82rem; line-height: 1.4; }
+  .node b { display: block; font-size: .98rem; }
+  .stack { display: grid; gap: .6rem; }
+  .box { border: 2px dashed var(--line); border-radius: calc(var(--radius) + 6px); padding: .9rem; position: relative; }
+  .box > span { position: absolute; top: -.75rem; left: 1rem; background: var(--bg); padding: 0 .5rem; font-size: .78rem; font-weight: 700;
+                letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+  .box-inner { display: grid; grid-template-columns: 1fr auto 1fr; gap: .5rem; align-items: center; }
+  .box .node { background: var(--bg); }
+  .link { color: var(--muted); font-size: .75rem; font-weight: 700; text-align: center; letter-spacing: .05em; }
+  .link::before { content: ""; display: block; width: 2.5rem; height: 2px; background: currentColor; margin: 0 auto .3rem; opacity: .6; }
+  .arrow { color: var(--muted); font-size: .72rem; text-align: center; line-height: 1.3; }
+  .arrow svg { display: block; margin: 0 auto .25rem; }
+  .pc { display: flex; align-items: center; gap: .6rem; justify-content: center; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .features { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1.25rem; }
+  .feature { padding: 1.4rem; border-radius: var(--radius); background: var(--card); }
+  .feature svg { color: var(--accent); margin-bottom: .6rem; }
+  .feature p { color: var(--muted); font-size: .95rem; margin: 0; }
+
+  /* Kit */
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1rem; margin-bottom: 2.5rem; }
+  .stat { border-radius: var(--radius); background: var(--card); padding: 1.25rem; }
+  .stat b { display: block; font-size: clamp(1.15rem, 2.2vw, 1.6rem); letter-spacing: -.02em; line-height: 1.2; }
+  .stat span { color: var(--muted); font-size: .9rem; }
+  .kit { display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem; }
+  .kit > div { border: 1px solid var(--line); border-radius: var(--radius); padding: 1.75rem; }
+  .kit h3 { font-size: 1.2rem; margin-bottom: 1rem; }
+  .kit ul { list-style: none; margin: 0; padding: 0; }
+  .kit li { padding: .6rem 0; border-top: 1px solid var(--line); }
+  .kit li:first-child { border-top: 0; padding-top: 0; }
+  .kit li small { display: block; color: var(--muted); font-size: .88rem; }
+
+  /* Status and limits */
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 3rem; }
+  .status { list-style: none; margin: 0; padding: 0; }
+  .status li { display: grid; grid-template-columns: auto 1fr; gap: .9rem; padding: .9rem 0; border-top: 1px solid var(--line); }
+  .status li:first-child { border-top: 0; }
+  .badge { font-size: .72rem; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; border-radius: 6px;
+           padding: .2rem .5rem; height: fit-content; white-space: nowrap; }
+  .badge.ok { background: rgba(46,160,67,.14); color: var(--pc1); }
+  .badge.todo { background: rgba(194,124,14,.15); color: var(--warn); }
+  .status small { display: block; color: var(--muted); font-size: .9rem; }
+
+  /* Licenses and links */
+  .licenses { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; margin-bottom: 1rem; }
+  .lic { border-radius: var(--radius); background: var(--card); padding: 1.25rem; }
+  .lic span { color: var(--muted); font-size: .88rem; display: block; }
+  .lic b { font-size: 1.1rem; }
+  .fine { color: var(--muted); font-size: .92rem; }
+  .links { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1rem; list-style: none; margin: 0; padding: 0; }
+  .links a { display: block; height: 100%; padding: 1.4rem; border-radius: var(--radius); border: 1px solid var(--line);
+             color: var(--fg); transition: border-color .15s ease, transform .15s ease; }
+  .links a:hover { text-decoration: none; border-color: var(--accent); transform: translateY(-2px); }
+  .links b { display: flex; justify-content: space-between; align-items: center; font-size: 1.05rem; margin-bottom: .3rem; }
+  .links b::after { content: "\2192"; color: var(--accent); }
+  .links span { color: var(--muted); font-size: .92rem; }
+  footer { background: var(--hero); color: var(--hero-muted); font-size: .9rem; padding: 2.5rem 0; }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
+  footer a { color: #fff; }
+
+  /* Demo animation, overlapping the hero */
+  .hero-grid { padding-bottom: 9rem; }
+  .demo { padding: 0 0 4rem; border-top: 0; margin-top: -6.5rem; position: relative; }
+  .frame { max-width: 60rem; margin: 0 auto; border-radius: 18px; overflow: hidden; background: #e9edf2;
+           box-shadow: 0 30px 80px -20px rgba(10,20,30,.45), 0 0 0 1px rgba(255,255,255,.06); }
+  .frame-bar { display: flex; align-items: center; gap: .45rem; padding: .7rem 1rem; background: #d9dfe6; }
+  .frame-bar i { width: 11px; height: 11px; border-radius: 50%; background: #b5bec8; }
+  .frame-bar span { margin-left: auto; margin-right: auto; font-size: .8rem; font-weight: 600; color: #5d6874; padding-right: 3rem; }
+  .frame img { width: 100%; height: auto; display: block; }
+  .legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 1.5rem; margin: 1.25rem 0 0; color: var(--muted); font-size: .92rem; }
+  .legend span { display: inline-flex; align-items: center; gap: .45rem; }
+  .legend .dot { animation: pulse 2.4s ease-in-out infinite; }
+  .legend span + span .dot { animation-delay: 1.2s; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 currentColor; } 50% { box-shadow: 0 0 0 5px transparent; opacity: .55; } }
+  @keyframes float { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-8px); } }
+  .hero figure img { animation: float 6s ease-in-out infinite; }
+
+  /* Scroll-in, only when JS runs and motion is welcome */
+  .js .reveal { opacity: 0; transform: translateY(24px); transition: opacity .7s ease, transform .7s ease; }
+  .js .reveal.in { opacity: 1; transform: none; }
+  @media (prefers-reduced-motion: reduce) {
+    .hero figure img, .legend .dot { animation: none; }
+    .js .reveal { opacity: 1; transform: none; transition: none; }
+    html { scroll-behavior: auto; }
+  }
+
+  @media (max-width: 860px) {
+    section { padding: 3.5rem 0; }
+    .nav ul { display: none; }
+    .hero-grid, .compare, .kit, .two { grid-template-columns: 1fr; }
+    .hero-grid { padding-top: 1rem; padding-bottom: 7rem; }
+    .demo { margin-top: -5rem; }
+    .features, .links, .licenses { grid-template-columns: 1fr 1fr; }
+    .stats { grid-template-columns: 1fr 1fr; }
+    .flow { grid-template-columns: 1fr; }
+    .flow > .arrow svg { transform: rotate(90deg); }
+  }
+  @media (max-width: 560px) {
+    .features, .links, .licenses { grid-template-columns: 1fr; }
+    .box-inner { grid-template-columns: 1fr; }
+    .frame-bar span { display: none; }
+    .hero figure img { width: 100%; margin: 0; }
+    .link::before { width: 2px; height: 1.25rem; margin-bottom: .2rem; }
+  }
+</style>
+</head>
+<body>
+<div class="setup-bar">Already have a Twindesk? <a href="setup/">Set up your Twindesk &rarr;</a></div>
+
+<header class="hero">
+  <div class="wrap">
+    <nav class="nav">
+      <a class="brand" href="./"><img src="favicon.svg" width="32" height="32" alt="">TWINDESK</a>
+      <ul>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#kit">The kit</a></li>
+        <li><a href="#status">Status</a></li>
+        <li><a href="https://github.com/MoemenMostafa/twindesk">GitHub</a></li>
+      </ul>
+    </nav>
+    <div class="hero-grid">
+      <div>
+        <h1>One Bluetooth keyboard and mouse for two computers.</h1>
+        <p class="sub">Move the pointer past the edge of one screen and it carries on onto the other computer, with the keyboard following. Nothing is installed on the PCs, and no cable goes to them.</p>
+        <div class="btns">
+          <a class="btn primary" href="https://github.com/MoemenMostafa/twindesk/blob/main/docs/guide/build-guide.md">Build guide</a>
+          <a class="btn ghost" href="https://github.com/MoemenMostafa/twindesk">Source on GitHub</a>
+        </div>
+        <ul class="chips">
+          <li>Windows, macOS, Linux</li>
+          <li>ESP32 + ESP32-C3</li>
+          <li>Open source, open hardware</li>
+        </ul>
+      </div>
+      <!-- PHOTO: when the first boards are built, put a real photo of a built Twindesk here, next to or
+           in place of the render. -->
+      <figure>
+        <img src="media/turntable-dark.webp" width="800" height="500" alt="Render of Twindesk rev D turning slowly, pulled apart: the printed cover with TWINDESK and the PC 1 and PC 2 marks on top, the green carrier board with the ESP32-DevKitC and the blue ESP32-C3-Zero plugged in, and the printed base below">
+        <figcaption>Render of rev D from the 3D model. The first boards have not been made yet.</figcaption>
+      </figure>
+    </div>
+  </div>
+</header>
+
+<main>
+  <section class="demo">
+    <div class="wrap">
+      <!-- DEMO CLIP: when the first boards are built, put the recorded demo clip here in place of the
+           drawn animation, and keep the caption honest about what it shows. -->
+      <figure class="frame reveal" style="margin:0 auto">
+        <div class="frame-bar" aria-hidden="true"><i></i><i></i><i></i><span>Two PCs, one keyboard and mouse</span></div>
+        <img src="media/twindesk-demo.gif" width="960" height="540" alt="Animation: two separate PCs, each with its own screen, and one keyboard and mouse connected to a small Twindesk box. Typing appears on PC 1's screen; the pointer moves past the right edge of PC 1's screen onto PC 2's screen, the box's light changes from green to blue, and typing now appears on PC 2's screen">
+      </figure>
+      <div class="legend">
+        <span><span class="dot" style="background:var(--pc1);color:var(--pc1)"></span>Green light: PC 1 has the keyboard and mouse</span>
+        <span><span class="dot" style="background:var(--pc2);color:var(--pc2)"></span>Blue light: PC 2 has them</span>
+      </div>
+      <p class="fine" style="text-align:center;margin-top:.75rem">A drawn animation of how it works. A recorded demo follows once the first boards are built.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <span class="eyebrow reveal">The problem</span>
+      <h2>Software switches need an app on every computer.</h2>
+      <p class="intro">Deskflow, Synergy and Barrier work well when you control both machines. A work laptop often doesn't allow installing one.</p>
+      <div class="reveal compare">
+        <div class="sw">
+          <span class="tag">Software switch</span>
+          <h3>Deskflow, Synergy, Barrier</h3>
+          <ul>
+            <li>An app on each computer</li>
+            <li>Both computers on the same network</li>
+            <li>Blocked where you can't install software</li>
+          </ul>
+        </div>
+        <div class="tw">
+          <span class="tag">Twindesk</span>
+          <h3>A small box</h3>
+          <ul>
+            <li>To each PC it is just a Bluetooth keyboard and mouse</li>
+            <li>Nothing to install, no cable to either PC</li>
+            <li>Any mix of Windows, macOS and Linux</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="how">
+    <div class="wrap">
+      <span class="eyebrow reveal">How it works</span>
+      <h2>Two dev boards share the work.</h2>
+      <p class="intro">One ESP32 can't keep four Bluetooth links steady on its own: keyboard, mouse and two PCs. So the job is split across two boards on a small through-hole carrier, powered and updated over one USB-C cable.</p>
+
+      <div class="reveal flow" role="img" aria-label="Diagram: a Bluetooth keyboard and mouse connect to the ESP32-DevKitC V4 inside Twindesk, which passes input over UART to the ESP32-C3-Zero, which holds a Bluetooth LE link to PC 1 and to PC 2">
+        <div class="stack">
+          <div class="node"><b>Keyboard</b><small>Bluetooth Classic or LE</small></div>
+          <div class="node"><b>Mouse</b><small>Bluetooth Classic or LE</small></div>
+        </div>
+        <div class="arrow"><svg width="34" height="14" viewBox="0 0 34 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 7h30M25 1l6 6-6 6"/></svg>Bluetooth</div>
+        <div class="box">
+          <span>Twindesk</span>
+          <div class="box-inner">
+            <div class="node"><b>ESP32-DevKitC V4</b><small>Hosts the keyboard and mouse, decides which PC gets the input</small></div>
+            <div class="link">UART</div>
+            <div class="node"><b>ESP32-C3-Zero</b><small>Keeps a Bluetooth LE link to each PC at the same time</small></div>
+          </div>
+        </div>
+        <div class="arrow"><svg width="34" height="14" viewBox="0 0 34 14" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 7h30M25 1l6 6-6 6"/></svg>Bluetooth LE</div>
+        <div class="stack">
+          <div class="node pc"><span class="dot" style="background:var(--pc1)"></span><b>PC 1</b></div>
+          <div class="node pc"><span class="dot" style="background:var(--pc2)"></span><b>PC 2</b></div>
+        </div>
+      </div>
+
+      <div class="reveal features">
+        <div class="feature">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="4" width="8" height="12" rx="1"/><rect x="14" y="4" width="8" height="12" rx="1"/><path d="M8 10h8M14 8l2 2-2 2"/></svg>
+          <h3>Edge switching</h3>
+          <p>Push the pointer off the shared edge of PC 1's screen and it appears on PC 2's, and back. The keyboard goes to whichever PC has the pointer.</p>
+        </div>
+        <div class="feature">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 20c6 0 8-4 10-8s4-8 8-8"/><path d="M3 4v16h18"/></svg>
+          <h3>Pointer acceleration modelled</h3>
+          <p>Each PC still accelerates the mouse the way its OS does. The firmware models that curve, so the hand-over happens at the real screen edge.</p>
+        </div>
+        <div class="feature">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 7l10 10-5 5V2l5 5L7 17"/></svg>
+          <h3>Both PCs stay connected</h3>
+          <p>The box holds a Bluetooth LE link to each PC at the same time, so switching needs no reconnecting.</p>
+        </div>
+        <div class="feature">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/></svg>
+          <h3>Your own keyboard and mouse</h3>
+          <p>Bluetooth Classic and Bluetooth LE keyboards and mice pair to the box, not to the PCs.</p>
+        </div>
+        <div class="feature">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+          <h3>Any desk</h3>
+          <p>PC 1 left or right of PC 2, any screen sizes, any OS mix. Set up once from the browser, or with the helper app for macOS or Linux.</p>
+        </div>
+        <div class="feature">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4"/></svg>
+          <h3>One cable</h3>
+          <p>A single USB-C cable powers the box, and the same cable updates both chips. Neither PC has to be on.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="kit">
+    <div class="wrap">
+      <span class="eyebrow reveal">The kit</span>
+      <h2>Solder a handful of parts, plug in two dev boards.</h2>
+      <p class="intro">Rev D is a DIY kit. Everything is through-hole except two small parts the board factory fits. Then you flash both chips from Chrome or Edge.</p>
+      <div class="reveal stats">
+        <div class="stat"><b>85 × 40 mm</b><span>carrier board</span></div>
+        <div class="stat"><b>11</b><span>through-hole parts</span></div>
+        <div class="stat"><b>72</b><span>solder joints</span></div>
+        <div class="stat"><b>90 × 45 × 26.9 mm</b><span>printed case, no screws</span></div>
+      </div>
+      <div class="reveal kit">
+        <div>
+          <h3>In the kit</h3>
+          <ul>
+            <li>Carrier board<small>With an ideal-diode chip and its capacitor already soldered on</small></li>
+            <li>11 through-hole parts<small>Four header sockets, a button, a green and a blue LED, four resistors</small></li>
+            <li>Printed case<small>Base, cover and button cap, PETG</small></li>
+          </ul>
+        </div>
+        <div>
+          <h3>You bring</h3>
+          <ul>
+            <li>ESP32-DevKitC V4, 38 pins<small>Espressif's, or a clone with the same pin order, up to 55.1 mm long</small></li>
+            <li>Waveshare ESP32-C3-Zero<small>Not the C3 SuperMini: it does not fit</small></li>
+            <li>A USB-C data cable and a USB power source<small>Charge-only cables don't work</small></li>
+            <li>Soldering iron, solder, flush cutters, multimeter<small>And a computer with Chrome or Edge to flash the firmware</small></li>
+            <li>A Bluetooth keyboard and mouse, two PCs with Bluetooth LE</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="status">
+    <div class="wrap two">
+      <div>
+        <span class="eyebrow reveal">Where it stands</span>
+        <h2>Firmware works. Boards not made yet.</h2>
+        <ul class="status">
+          <li><span class="badge ok">Works</span><div>Firmware on the bench<small>Bluetooth keyboard and mouse, a Mac and a Linux PC connected at once, edge switching, helper apps for macOS and Linux</small></div></li>
+          <li><span class="badge ok">Works</span><div>Flashing both chips<small>Through the one USB-C cable</small></div></li>
+          <li><span class="badge todo">Next</span><div>Carrier board<small>Routed and checked, order files ready, not ordered yet</small></div></li>
+          <li><span class="badge todo">Next</span><div>Case<small>Drawn from caliper measurements of both dev boards, not printed yet</small></div></li>
+        </ul>
+      </div>
+      <div>
+        <span class="eyebrow reveal">What doesn't work</span>
+        <h2>Limits to know first.</h2>
+        <ul class="status">
+          <li><span class="badge todo">No</span><div>BIOS, boot menu, disk-unlock screens<small>Bluetooth input needs the operating system to be running</small></div></li>
+          <li><span class="badge todo">Untested</span><div>Windows in daily use<small>It pairs as a normal Bluetooth keyboard and mouse. Detecting Windows by itself is not confirmed yet, so you may have to choose Windows once.</small></div></li>
+          <li><span class="badge todo">Needs</span><div>Bluetooth LE on each PC<small>Bluetooth 4.0 or later</small></div></li>
+          <li><span class="badge todo">Delay</span><div>A few milliseconds<small>Bluetooth adds a little delay compared with a USB cable</small></div></li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <span class="eyebrow reveal">Licenses</span>
+      <h2>Everything is in the repository.</h2>
+      <p class="intro">Firmware, PC helper apps, board and case files, under licenses that let you build, change and share them.</p>
+      <div class="reveal licenses">
+        <div class="lic"><span>Firmware and apps</span><b>GPL-3.0</b></div>
+        <div class="lic"><span>Board and case</span><b>CERN-OHL-S-2.0</b></div>
+        <div class="lic"><span>Docs and pictures</span><b>CC BY-SA 4.0</b></div>
+      </div>
+      <p class="fine">Details in <a href="https://github.com/MoemenMostafa/twindesk/blob/main/LICENSE.md">LICENSE.md</a>. The name "Twindesk" is not part of the licenses.</p>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <span class="eyebrow reveal">Next</span>
+      <h2>Build it, flash it, set it up.</h2>
+      <ul class="reveal links" style="margin-top:2rem">
+        <li><a href="https://github.com/MoemenMostafa/twindesk/blob/main/docs/guide/build-guide.md"><b>Build guide</b><span>Solder the kit, check it with a multimeter, flash both chips</span></a></li>
+        <li><a href="flash/"><b>Browser flasher</b><span>Flash or update both chips from Chrome or Edge, nothing to install</span></a></li>
+        <li><a href="setup/"><b>Setup tool</b><span>Tell the box about a PC's screens and system</span></a></li>
+        <li><a href="https://github.com/MoemenMostafa/twindesk/blob/main/docs/guide/user-guide.md"><b>User guide</b><span>Pair the keyboard, mouse and both PCs, set up your desk</span></a></li>
+        <li><a href="https://github.com/MoemenMostafa/twindesk"><b>Repository</b><span>Firmware, helper apps, board and case files</span></a></li>
+        <li><a href="https://dev.to/moamenmostafa/four-revisions-to-share-one-keyboard-and-mouse-between-two-computers-kpm"><b>The story</b><span>Four revisions to share one keyboard and mouse between two computers</span></a></li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>Twindesk is open source and open hardware. Revisions A to C, which connect to the PCs by USB cable, are kept in the repository for reference.</span>
+    <span><a href="https://github.com/MoemenMostafa/twindesk">GitHub</a> &middot; <a href="setup/">Setup</a> &middot; <a href="flash/">Flasher</a></span>
+  </div>
+</footer>
+<script>
+  // Fade sections in as they scroll into view. Without JS (or with reduced motion) everything just shows.
+  (function () {
+    if (!('IntersectionObserver' in window) || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    document.documentElement.classList.add('js');
+    var io = new IntersectionObserver(function (es) {
+      es.forEach(function (e) { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } });
+    }, { rootMargin: '0px 0px -8% 0px' });
+    document.querySelectorAll('.reveal').forEach(function (el) { io.observe(el); });
+  })();
+</script>
+</body>
+</html>

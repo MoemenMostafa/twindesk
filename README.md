@@ -38,7 +38,7 @@ a small through-hole carrier.
 - **Your own keyboard and mouse.** Bluetooth Classic and Bluetooth LE keyboards and mice pair to the
   switch, not to the PCs.
 - **Any desk.** PC 1 left or right of PC 2, any screen sizes, any OS mix. Set up once from the
-  [setup page](https://moemenmostafa.github.io/twindesk/), or let the small helper app for macOS or Linux report the screen and OS.
+  [setup page](https://moemenmostafa.github.io/twindesk/setup/), or let the small helper app for macOS or Linux report the screen and OS.
 - **One cable.** A single USB-C cable powers the box; the same cable updates both chips.
 
 **Limits:** Bluetooth keyboards don't work in a PC's BIOS, boot menu or disk-unlock screen, each PC
@@ -109,7 +109,7 @@ photos and test results will land here.
 | [`firmware/flash/`](firmware/flash/) | Browser flasher page and firmware manifests ([live](https://moemenmostafa.github.io/twindesk/flash/)); `release.sh` builds the images |
 | [`firmware/tests/`](firmware/tests/) | Host tests for the shared logic (`make -C firmware/tests run`) |
 | [`helper/`](helper/) | Twindesk helper apps for macOS (menu bar) and Linux (top bar) |
-| [`setup/`](setup/) | Setup page: tell the switch about your desk from any browser ([live](https://moemenmostafa.github.io/twindesk/)) |
+| [`setup/`](setup/) | Setup page: tell the switch about your desk from any browser ([live](https://moemenmostafa.github.io/twindesk/setup/)) |
 | [`schematic/revd-diy/`](schematic/revd-diy/) | Rev D netlist and placement scripts, the source of truth for the carrier |
 | [`hardware/easyeda-revd-diy/`](hardware/easyeda-revd-diy/), [`hardware/jlcpcb-revd-diy/`](hardware/jlcpcb-revd-diy/) | Rev D EasyEDA Pro project, Gerbers and order notes |
 | [`hardware/revd-diy-kit/`](hardware/revd-diy-kit/) | Kit packing list |
