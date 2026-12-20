@@ -80,6 +80,11 @@ picture, with a 3D view of the board and case (download it and open it in a brow
 
 ## Get one
 
+<p align="center">
+  <img src="docs/revd-diy/kit.png" alt="Everything in the rev D kit laid out flat: the black printed case cover and base, the green carrier board with its white silkscreen and the two small SMD parts already fitted, two long and two short black female headers, the tall button and its printed cap, a green and a blue LED, and four resistors" width="800">
+  <br><sub>What's in the kit (render): printed case, carrier with U1 and C1 already soldered, headers, button, two LEDs and four resistors. You add an ESP32-DevKitC V4 and an ESP32-C3-Zero.</sub>
+</p>
+
 | | Route | Start here |
 |---|---|---|
 | 🔧 | **Build the kit:** solder a handful of through-hole parts on the carrier, plug in an ESP32-DevKitC V4 and an ESP32-C3-Zero, flash both | [Build guide](docs/guide/build-guide.md) |
