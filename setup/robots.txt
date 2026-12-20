@@ -1,0 +1,8 @@
+# Twindesk setup site: https://moemenmostafa.github.io/twindesk/
+# Crawlers only read robots.txt at the domain root (https://moemenmostafa.github.io/robots.txt),
+# which this repository does not serve. This copy at /twindesk/robots.txt documents the intent;
+# the sitemap is submitted to Google Search Console and Bing Webmaster Tools directly.
+User-agent: *
+Allow: /
+
+Sitemap: https://moemenmostafa.github.io/twindesk/sitemap.xml

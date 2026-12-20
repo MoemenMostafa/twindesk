@@ -1,0 +1,28 @@
+# Twindesk
+
+> Twindesk is one Bluetooth keyboard and mouse for two computers. Move the mouse past the edge of one screen and it carries on onto the other computer, with the keyboard following. Nothing is installed on the PCs and there are no cables to them; it works with Windows, macOS and Linux.
+
+Software switches such as Deskflow, Barrier or Synergy need an app on every PC. Twindesk is a small box instead: to each PC it is just a Bluetooth keyboard and mouse. It holds a Bluetooth LE link to both PCs at the same time, so switching needs no reconnecting. Your own Bluetooth Classic or Bluetooth LE keyboard and mouse pair to the box, not to the PCs.
+
+Rev D, the current revision, is a DIY kit: an ESP32-DevKitC V4 (keyboard and mouse host, edge switching) and an ESP32-C3-Zero (Bluetooth LE keyboard and mouse to both PCs) on a small through-hole carrier, powered and updated over one USB-C cable. Firmware runs on the bench; the carrier board has not been ordered yet and the case has not been printed yet.
+
+Twindesk is open source and open hardware. Firmware and apps: GPL-3.0. Board and case: CERN-OHL-S-2.0. Docs and pictures: CC BY-SA 4.0.
+
+Limits: Bluetooth keyboards don't work in a PC's BIOS, boot menu or disk-unlock screen, each PC needs Bluetooth LE, and Bluetooth adds a few milliseconds compared with a USB cable.
+
+## Docs
+
+- [README](https://github.com/MoemenMostafa/twindesk/blob/main/README.md): what Twindesk does, how it works, status and repository layout
+- [Build guide](https://github.com/MoemenMostafa/twindesk/blob/main/docs/guide/build-guide.md): solder the rev D kit and flash both chips
+- [User guide](https://github.com/MoemenMostafa/twindesk/blob/main/docs/guide/user-guide.md): pair the keyboard, mouse and both PCs, set up your desk
+
+## Tools
+
+- [Browser flasher](https://moemenmostafa.github.io/twindesk/flash/): flash or update both chips from Chrome or Edge
+- [Setup page](https://moemenmostafa.github.io/twindesk/): tell the switch about a PC's screens and system
+
+## Optional
+
+- [Repository](https://github.com/MoemenMostafa/twindesk): firmware, helper apps for macOS and Linux, board and case files
+- [Releases](https://github.com/MoemenMostafa/twindesk/releases/latest): firmware images
+- [Licenses](https://github.com/MoemenMostafa/twindesk/blob/main/LICENSE.md)

@@ -11,12 +11,14 @@ on:
     paths:
       - "setup/**"
       - "firmware/**"
+      - "docs/media/social-preview.png"
       - ".github/workflows/pages.yml"
       - ".github/workflows/firmware-images.yml"
   pull_request:
     paths:
       - "setup/**"
       - "firmware/flash/**"
+      - "docs/media/social-preview.png"
       - "firmware/release.sh"
       - ".github/workflows/pages.yml"
       - ".github/workflows/firmware-images.yml"
@@ -49,6 +51,7 @@ jobs:
           cp -r setup/. _site/
           cp firmware/flash/index.html _site/flash/
           cp images/*.bin images/manifest-*.json _site/flash/
+          cp docs/media/social-preview.png _site/
           touch _site/.nojekyll
           ls -lR _site
       - uses: actions/upload-pages-artifact@v3
