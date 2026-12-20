@@ -80,6 +80,11 @@ picture, with a 3D view of the board and case (download it and open it in a brow
 
 ## Get one
 
+<p align="center">
+  <img src="docs/revd-diy/kit.png" alt="Everything in the rev D kit laid out flat: the black printed case cover and base, the green carrier board with its white silkscreen and the two small SMD parts already fitted, two long and two short black female headers, the tall button and its printed cap, a green and a blue LED, and four resistors" width="800">
+  <br><sub>What's in the kit (render): printed case, carrier with U1 and C1 already soldered, headers, button, two LEDs and four resistors. You add an ESP32-DevKitC V4 and an ESP32-C3-Zero.</sub>
+</p>
+
 | | Route | Start here |
 |---|---|---|
 | 🔧 | **Build the kit:** solder a handful of through-hole parts on the carrier, plug in an ESP32-DevKitC V4 and an ESP32-C3-Zero, flash both | [Build guide](docs/guide/build-guide.md) |
@@ -93,7 +98,7 @@ picture, with a 3D view of the board and case (download it and open it in a brow
 |---|---|
 | ✅ | Firmware runs on the bench: Bluetooth keyboard and mouse, Mac and Linux PCs connected at once, edge switching, chatter filter, helpers for macOS and Linux |
 | ✅ | Flashing both chips through the one USB-C cable |
-| ⚠️ | Carrier PCB: routed and checked (R3 330 Ω, LM66100 ideal diode, room for DevKitC clones), order files ready, **not ordered yet** |
+| ⚠️ | Carrier PCB: routed and checked (R3 330 Ω, LM66100 ideal diode, room for DevKitC clones), **first batch ordered** from JLCPCB (2026-12-20), not built yet |
 | ⚠️ | Case: drawn from caliper measurements of both dev boards, **not printed yet** |
 | ⏳ | Windows: pairs as a standard Bluetooth keyboard and mouse; not yet tested in daily use |
 
