@@ -18,11 +18,13 @@ Limits: Bluetooth keyboards don't work in a PC's BIOS, boot menu or disk-unlock 
 
 ## Tools
 
+- [Twindesk site](https://moemenmostafa.github.io/twindesk/): what Twindesk is, the kit, status and limits
 - [Browser flasher](https://moemenmostafa.github.io/twindesk/flash/): flash or update both chips from Chrome or Edge
-- [Setup page](https://moemenmostafa.github.io/twindesk/): tell the switch about a PC's screens and system
+- [Setup page](https://moemenmostafa.github.io/twindesk/setup/): tell the switch about a PC's screens and system
 
 ## Optional
 
 - [Repository](https://github.com/MoemenMostafa/twindesk): firmware, helper apps for macOS and Linux, board and case files
 - [Releases](https://github.com/MoemenMostafa/twindesk/releases/latest): firmware images
 - [Licenses](https://github.com/MoemenMostafa/twindesk/blob/main/LICENSE.md)
+- [Four revisions to share one keyboard and mouse between two computers](https://dev.to/moamenmostafa/four-revisions-to-share-one-keyboard-and-mouse-between-two-computers-kpm): the story of revs A to D

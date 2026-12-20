@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Twindesk: one Bluetooth keyboard and mouse for two computers</title>
+<meta name="description" content="Twindesk is an open source, open hardware box that shares one Bluetooth keyboard and mouse between two computers. Move the pointer past the screen edge and it carries on onto the other PC. Nothing is installed on the PCs.">
+<link rel="canonical" href="https://moemenmostafa.github.io/twindesk/">
+<!-- Google Search Console: paste the <meta name="google-site-verification" content="..."> tag on the next line. -->
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Twindesk">
+<meta property="og:title" content="Twindesk: one Bluetooth keyboard and mouse for two computers">
+<meta property="og:description" content="Move the pointer past the screen edge and it carries on onto the other computer, with the keyboard following. Nothing is installed on the PCs. Open source ESP32 + ESP32-C3 DIY kit.">
+<meta property="og:url" content="https://moemenmostafa.github.io/twindesk/">
+<meta property="og:image" content="https://moemenmostafa.github.io/twindesk/media/social-preview.png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="Render of the Twindesk rev D box pulled apart: printed cover, carrier board with the two ESP32 boards, and base, next to the text: One Bluetooth keyboard and mouse for two computers. No software on the PCs.">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Twindesk: one Bluetooth keyboard and mouse for two computers">
+<meta name="twitter:description" content="Move the pointer past the screen edge and it carries on onto the other computer, with the keyboard following. Nothing is installed on the PCs. Open source ESP32 + ESP32-C3 DIY kit.">
+<meta name="twitter:image" content="https://moemenmostafa.github.io/twindesk/media/social-preview.png">
+<meta name="twitter:image:alt" content="Render of the Twindesk rev D box pulled apart: printed cover, carrier board with the two ESP32 boards, and base, next to the text: One Bluetooth keyboard and mouse for two computers. No software on the PCs.">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "WebPage",
+      "@id": "https://moemenmostafa.github.io/twindesk/#page",
+      "url": "https://moemenmostafa.github.io/twindesk/",
+      "name": "Twindesk: one Bluetooth keyboard and mouse for two computers",
+      "about": { "@id": "https://moemenmostafa.github.io/twindesk/#product" }
+    },
+    {
+      "@type": "Product",
+      "@id": "https://moemenmostafa.github.io/twindesk/#product",
+      "name": "Twindesk",
+      "description": "One Bluetooth keyboard and mouse for two computers. Move the mouse past the edge of one screen and it carries on onto the other computer, with the keyboard following. Nothing to install on the PCs, no cables to them, and it works with Windows, macOS and Linux. Open source and open hardware; rev D is a DIY kit built from an ESP32-DevKitC V4 and an ESP32-C3-Zero on a small through-hole carrier.",
+      "category": "Keyboard and mouse switch",
+      "image": "https://moemenmostafa.github.io/twindesk/media/social-preview.png",
+      "url": "https://moemenmostafa.github.io/twindesk/",
+      "sameAs": ["https://github.com/MoemenMostafa/twindesk"],
+      "additionalProperty": [
+        { "@type": "PropertyValue", "name": "Firmware and apps license", "value": "GPL-3.0" },
+        { "@type": "PropertyValue", "name": "Board and case license", "value": "CERN-OHL-S-2.0" },
+        { "@type": "PropertyValue", "name": "Documentation license", "value": "CC BY-SA 4.0" }
+      ],
+      "subjectOf": {
+        "@type": "SoftwareSourceCode",
+        "name": "Twindesk firmware, helper apps and hardware design files",
+        "codeRepository": "https://github.com/MoemenMostafa/twindesk",
+        "license": "https://github.com/MoemenMostafa/twindesk/blob/main/LICENSE.md"
+      }
+    }
+  ]
+}
+</script>
+<script>
+  // The setup tool used to live at this address. Old links that carry its settings (?pc=2&os=win)
+  // go straight to its new place under setup/.
+  (function () {
+    var q = new URLSearchParams(location.search);
+    if (q.has('pc') || q.has('os') || q.has('other')) location.replace('setup/' + location.search);
+  })();
+</script>
+<style>
+  :root { --fg: #1d1d1f; --muted: #6e6e73; --line: #d2d2d7; --bg: #fff; --card: #f5f5f7; --accent: #0a66d8; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #f5f5f7; --muted: #a1a1a6; --line: #3a3a3c; --bg: #1c1c1e; --card: #2c2c2e; --accent: #4c9bff; }
+  }
+  * { box-sizing: border-box; }
+  body { font: 17px/1.6 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--fg); margin: 0; }
+  a { color: var(--accent); }
+  .setup-bar { background: var(--card); border-bottom: 1px solid var(--line); padding: .6rem 1.25rem; text-align: center; font-size: .95rem; }
+  .setup-bar a { font-weight: 600; }
+  main { max-width: 42rem; margin: 2.5rem auto 4rem; padding: 0 1.25rem; }
+  h1 { font-size: 2.2rem; line-height: 1.2; margin: 0 0 .5rem; }
+  .lead { font-size: 1.2rem; margin: 0 0 1.5rem; }
+  h2 { font-size: 1.3rem; margin: 2.5rem 0 .6rem; }
+  h3 { font-size: 1.05rem; margin: 1.25rem 0 .3rem; }
+  p { margin: 0 0 1rem; }
+  ul { padding-left: 1.2rem; margin: 0 0 1rem; }
+  li { margin: .3rem 0; }
+  figure { margin: 1.5rem 0 2rem; }
+  figure img { width: 100%; height: auto; display: block; border-radius: 12px; background: var(--card); }
+  figcaption { color: var(--muted); font-size: .9rem; margin-top: .5rem; }
+  .links { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: .75rem; margin: 1rem 0; padding: 0; list-style: none; }
+  .links li { margin: 0; }
+  .links a { display: block; background: var(--card); border-radius: 10px; padding: .8rem 1rem; text-decoration: none; height: 100%; }
+  .links a b { display: block; }
+  .links a span { color: var(--muted); font-size: .9rem; }
+  .muted { color: var(--muted); }
+  footer { border-top: 1px solid var(--line); margin-top: 3rem; padding-top: 1rem; color: var(--muted); font-size: .9rem; }
+</style>
+</head>
+<body>
+<div class="setup-bar">Already have a Twindesk? <a href="setup/">Set up your Twindesk</a></div>
+<main>
+  <h1>Twindesk</h1>
+  <p class="lead">One Bluetooth keyboard and mouse for two computers. Move the pointer past the edge of one screen and it carries on onto the other computer, with the keyboard following. Nothing is installed on the PCs.</p>
+
+  <!-- DEMO CLIP AND PHOTO: when the first boards are built, put the demo clip and a real photo of a
+       built Twindesk here, above the render. Until then the page shows only renders. -->
+
+  <figure>
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="media/turntable-dark.webp">
+      <img src="media/turntable-light.webp" width="800" height="500" alt="Render of Twindesk rev D turning slowly, pulled apart: the printed cover with TWINDESK and the PC 1 and PC 2 marks on top, the green carrier board with the ESP32-DevKitC and the blue ESP32-C3-Zero plugged in, and the printed base below">
+    </picture>
+    <figcaption>Render of rev D from the 3D model. The first carrier boards have not been made yet.</figcaption>
+  </figure>
+
+  <h2>The problem</h2>
+  <p>Software switches such as Deskflow, Synergy and Barrier need an app on every computer. A work laptop often doesn't allow installing one.</p>
+  <p>Twindesk is a small box instead. To each PC it is just a Bluetooth keyboard and mouse, so there is nothing to install and no cable to either PC. It works with Windows, macOS and Linux, in any mix.</p>
+
+  <h2>How it works</h2>
+  <p>Your Bluetooth keyboard and mouse (Classic or LE) pair with an ESP32-DevKitC V4 inside the box. It decides which PC gets the input. An ESP32-C3-Zero keeps a Bluetooth LE link to each PC at the same time, so switching needs no reconnecting. The two boards talk over UART on a small through-hole carrier, and one USB-C cable powers both and updates both.</p>
+  <p>Each PC still accelerates the mouse the way its OS does. The firmware models that curve to know where the pointer is, so the hand-over happens at the real screen edge. PC 1 can sit left or right of PC 2, with any screen sizes.</p>
+
+  <h2>The kit</h2>
+  <h3>In the kit</h3>
+  <ul>
+    <li>Carrier board, 85 × 40 mm, with its two small surface-mount parts (an ideal-diode chip and its capacitor) already soldered on</li>
+    <li>11 through-hole parts: four header sockets, a button, a green and a blue LED, four resistors. 72 solder joints in total.</li>
+    <li>Printed case: base, cover and button cap, 90 × 45 × 26.9 mm outside, no screws</li>
+  </ul>
+  <h3>You bring</h3>
+  <ul>
+    <li>An ESP32-DevKitC V4, 38 pins (Espressif's, or a clone with the same pin order, up to 55.1 mm long)</li>
+    <li>A Waveshare ESP32-C3-Zero (not the C3 SuperMini: it does not fit)</li>
+    <li>A USB-C cable that carries data, and a USB power source</li>
+    <li>A soldering iron, solder, flush cutters and a multimeter</li>
+    <li>A computer with Chrome or Edge to flash the firmware</li>
+    <li>A Bluetooth keyboard and mouse, and two computers with Bluetooth LE</li>
+  </ul>
+
+  <h2>Where it stands</h2>
+  <ul>
+    <li>The firmware runs on the bench: Bluetooth keyboard and mouse, a Mac and a Linux PC connected at once, edge switching, and helper apps for macOS and Linux.</li>
+    <li>Flashing both chips through the one USB-C cable works.</li>
+    <li>The carrier board is routed and checked, with order files ready. It has not been ordered yet.</li>
+    <li>The case is drawn from caliper measurements of both dev boards. It has not been printed yet.</li>
+  </ul>
+
+  <h2>What doesn't work</h2>
+  <ul>
+    <li>The keyboard doesn't work in a PC's BIOS, boot menu or disk-unlock screen. Bluetooth input needs the operating system to be running.</li>
+    <li>Windows pairs as a normal Bluetooth keyboard and mouse, but has not been tested in daily use yet. Detecting Windows by itself is not confirmed yet, so you may have to choose Windows once.</li>
+    <li>Each PC needs Bluetooth LE (Bluetooth 4.0 or later).</li>
+    <li>Bluetooth adds a few milliseconds compared with a USB cable.</li>
+  </ul>
+
+  <h2>Licenses</h2>
+  <p>Firmware and apps: GPL-3.0. Board and case: CERN-OHL-S-2.0. Docs and pictures: CC BY-SA 4.0. Details in <a href="https://github.com/MoemenMostafa/twindesk/blob/main/LICENSE.md">LICENSE.md</a>. The name "Twindesk" is not part of the licenses.</p>
+
+  <h2>Links</h2>
+  <ul class="links">
+    <li><a href="https://github.com/MoemenMostafa/twindesk/blob/main/docs/guide/build-guide.md"><b>Build guide</b><span>Solder the kit, check it, flash it</span></a></li>
+    <li><a href="flash/"><b>Browser flasher</b><span>Flash or update both chips from Chrome or Edge</span></a></li>
+    <li><a href="setup/"><b>Setup tool</b><span>Tell the switch about a PC's screens and system</span></a></li>
+    <li><a href="https://github.com/MoemenMostafa/twindesk/blob/main/docs/guide/user-guide.md"><b>User guide</b><span>Pair, set up your desk, troubleshoot</span></a></li>
+    <li><a href="https://github.com/MoemenMostafa/twindesk"><b>Repository</b><span>Firmware, helper apps, board and case files</span></a></li>
+    <li><a href="https://dev.to/moamenmostafa/four-revisions-to-share-one-keyboard-and-mouse-between-two-computers-kpm"><b>The story</b><span>Four revisions to share one keyboard and mouse between two computers</span></a></li>
+  </ul>
+
+  <footer>Twindesk is open source and open hardware. Revisions A to C, which connect to the PCs by USB cable, are kept in the repository for reference.</footer>
+</main>
+</body>
+</html>

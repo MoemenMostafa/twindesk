@@ -1,8 +1,10 @@
 name: Pages
 
 # Publishes https://moemenmostafa.github.io/twindesk/ :
-#   /        the setup page (setup/)
+#   /        the landing page, llms.txt, robots.txt and sitemap.xml (docs/site/)
+#   /setup/  the setup page (setup/)
 #   /flash/  the browser flasher (firmware/flash/) with freshly built firmware images
+#   /media/  the social preview and the rev D turntable renders
 # Pull requests build the site to check it; only main deploys it.
 
 on:
@@ -11,14 +13,18 @@ on:
     paths:
       - "setup/**"
       - "firmware/**"
+      - "docs/site/**"
       - "docs/media/social-preview.png"
+      - "docs/revd-diy/turntable-*.webp"
       - ".github/workflows/pages.yml"
       - ".github/workflows/firmware-images.yml"
   pull_request:
     paths:
       - "setup/**"
       - "firmware/flash/**"
+      - "docs/site/**"
       - "docs/media/social-preview.png"
+      - "docs/revd-diy/turntable-*.webp"
       - "firmware/release.sh"
       - ".github/workflows/pages.yml"
       - ".github/workflows/firmware-images.yml"
@@ -45,13 +51,14 @@ jobs:
         with:
           name: flash-images
           path: images
-      - name: Setup page at the root, flasher under /flash/
+      - name: Landing page at the root, setup page under /setup/, flasher under /flash/
         run: |
-          mkdir -p _site/flash
-          cp -r setup/. _site/
+          mkdir -p _site/setup _site/flash _site/media
+          cp -r docs/site/. _site/
+          cp -r setup/. _site/setup/
           cp firmware/flash/index.html _site/flash/
           cp images/*.bin images/manifest-*.json _site/flash/
-          cp docs/media/social-preview.png _site/
+          cp docs/media/social-preview.png docs/revd-diy/turntable-light.webp docs/revd-diy/turntable-dark.webp _site/media/
           touch _site/.nojekyll
           ls -lR _site
       - uses: actions/upload-pages-artifact@v3
