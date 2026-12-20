@@ -6,6 +6,9 @@
 <title>Twindesk: one Bluetooth keyboard and mouse for two computers</title>
 <meta name="description" content="Twindesk is an open source, open hardware box that shares one Bluetooth keyboard and mouse between two computers. Move the pointer past the screen edge and it carries on onto the other PC. Nothing is installed on the PCs.">
 <link rel="canonical" href="https://moemenmostafa.github.io/twindesk/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#192128">
 <!-- Google Search Console: paste the <meta name="google-site-verification" content="..."> tag on the next line. -->
 
 <meta property="og:type" content="website">
@@ -69,13 +72,13 @@
   :root {
     --hero: #192128; --hero-fg: #eef2f6; --hero-muted: #a9b4bf; --hero-line: #2c3640;
     --bg: #ffffff; --fg: #15191d; --muted: #5d6874; --line: #e3e7eb; --card: #f4f6f8; --card-2: #eaeef2;
-    --accent: #2f7cf6; --accent-fg: #ffffff; --pc1: #2ea043; --pc2: #2f7cf6; --warn: #c27c0e; --soft: #eaf2ff;
+    --accent: #0f6e56; --accent-fg: #ffffff; --pc1: #2ea043; --pc2: #2f7cf6; --warn: #c27c0e; --soft: #e6f4ef;
     --radius: 14px;
   }
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #11161b; --fg: #e8edf2; --muted: #98a3ae; --line: #252d35; --card: #192128; --card-2: #212a33;
-      --accent: #4c93ff; --soft: #16263d; --warn: #e0a43a;
+      --accent: #3fbf96; --soft: #12302a; --warn: #e0a43a;
     }
   }
   * { box-sizing: border-box; }
@@ -88,7 +91,7 @@
   h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); line-height: 1.2; letter-spacing: -.01em; margin: 0 0 .75rem; }
   h3 { font-size: 1.05rem; margin: 0 0 .35rem; }
   p { margin: 0 0 1rem; }
-  .eyebrow { display: inline-block; font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
+  .hero .eyebrow, .eyebrow { display: inline-block; font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
              color: var(--accent); margin-bottom: .6rem; }
   section { padding: 5rem 0; }
   section + section { border-top: 1px solid var(--line); }
@@ -101,8 +104,7 @@
   .nav { display: flex; align-items: center; justify-content: space-between; padding: 1.25rem 0; }
   .brand { color: #fff; font-weight: 800; font-size: 1.15rem; letter-spacing: .02em; display: flex; align-items: center; gap: .55rem; }
   .brand:hover { text-decoration: none; }
-  .brand i { display: inline-flex; gap: 3px; }
-  .brand i b { width: 10px; height: 10px; border-radius: 3px; display: block; }
+  .brand img { width: 30px; height: 30px; display: block; }
   .nav ul { list-style: none; display: flex; gap: 1.5rem; margin: 0; padding: 0; font-size: .95rem; }
   .nav ul a { color: var(--hero-muted); }
   .nav ul a:hover { color: #fff; text-decoration: none; }
@@ -114,7 +116,8 @@
          border-radius: 10px; border: 1px solid transparent; transition: transform .15s ease, background .15s ease; }
   .btn:hover { text-decoration: none; transform: translateY(-1px); }
   .btn.primary { background: var(--accent); color: var(--accent-fg); }
-  .btn.primary:hover { background: #2569d6; }
+  .btn.primary { background: #0f6e56; color: #fff; }
+  .btn.primary:hover { background: #128265; }
   .btn.ghost { color: #fff; border-color: #3a4652; }
   .btn.ghost:hover { background: #222c35; }
   .chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 2rem; padding: 0; list-style: none; }
@@ -252,7 +255,7 @@
 <header class="hero">
   <div class="wrap">
     <nav class="nav">
-      <a class="brand" href="./"><i><b style="background:var(--pc1)"></b><b style="background:var(--pc2)"></b></i>TWINDESK</a>
+      <a class="brand" href="./"><img src="favicon.svg" width="30" height="30" alt="">TWINDESK</a>
       <ul>
         <li><a href="#how">How it works</a></li>
         <li><a href="#kit">The kit</a></li>
