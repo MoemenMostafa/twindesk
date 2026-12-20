@@ -4,7 +4,7 @@
 
 Software switches such as Deskflow, Barrier or Synergy need an app on every PC. Twindesk is a small box instead: to each PC it is just a Bluetooth keyboard and mouse. It holds a Bluetooth LE link to both PCs at the same time, so switching needs no reconnecting. Your own Bluetooth Classic or Bluetooth LE keyboard and mouse pair to the box, not to the PCs.
 
-Rev D, the current revision, is a DIY kit: an ESP32-DevKitC V4 (keyboard and mouse host, edge switching) and an ESP32-C3-Zero (Bluetooth LE keyboard and mouse to both PCs) on a small through-hole carrier, powered and updated over one USB-C cable. Firmware runs on the bench; the carrier board has not been ordered yet and the case has not been printed yet.
+Rev D, the current revision, is a DIY kit: an ESP32-DevKitC V4 (keyboard and mouse host, edge switching) and an ESP32-C3-Zero (Bluetooth LE keyboard and mouse to both PCs) on a small through-hole carrier, powered and updated over one USB-C cable. Firmware runs on the bench; the first batch of carrier boards was ordered on 2026-12-20 and is not delivered or tested yet, and the case has not been printed yet.
 
 Twindesk is open source and open hardware. Firmware and apps: GPL-3.0. Board and case: CERN-OHL-S-2.0. Docs and pictures: CC BY-SA 4.0.
 
