@@ -1,6 +1,6 @@
 # Twindesk rev D: build guide (solder kit)
 
-> **DRAFT: the board is designed but not ordered yet.** Both dev boards were measured with calipers
+> **DRAFT: the first boards are ordered (2026-12-20) but not built yet.** Both dev boards were measured with calipers
 > (C3-Zero 2026-12-17, a DevKitC clone 2026-12-18). **R3 is 330 Ω**, and **U1 is an LM66100
 > ideal-diode chip (with its capacitor C1) that the board factory solders for you.** Anything marked
 > "(to be confirmed)" waits on real boards. Last updated 2026-12-18.
