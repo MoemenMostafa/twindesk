@@ -4,7 +4,7 @@ name: Pages
 #   /        the landing page, llms.txt, robots.txt and sitemap.xml (docs/site/)
 #   /setup/  the setup page (setup/)
 #   /flash/  the browser flasher (firmware/flash/) with freshly built firmware images
-#   /media/  the social preview and the rev D turntable renders
+#   /media/  the social preview, the demo animation and the rev D turntable renders
 # Pull requests build the site to check it; only main deploys it.
 
 on:
@@ -15,6 +15,7 @@ on:
       - "firmware/**"
       - "docs/site/**"
       - "docs/media/social-preview.png"
+      - "docs/media/twindesk-demo.gif"
       - "docs/revd-diy/turntable-*.webp"
       - ".github/workflows/pages.yml"
       - ".github/workflows/firmware-images.yml"
@@ -24,6 +25,7 @@ on:
       - "firmware/flash/**"
       - "docs/site/**"
       - "docs/media/social-preview.png"
+      - "docs/media/twindesk-demo.gif"
       - "docs/revd-diy/turntable-*.webp"
       - "firmware/release.sh"
       - ".github/workflows/pages.yml"
@@ -58,7 +60,7 @@ jobs:
           cp -r setup/. _site/setup/
           cp firmware/flash/index.html _site/flash/
           cp images/*.bin images/manifest-*.json _site/flash/
-          cp docs/media/social-preview.png docs/revd-diy/turntable-light.webp docs/revd-diy/turntable-dark.webp _site/media/
+          cp docs/media/social-preview.png docs/media/twindesk-demo.gif docs/revd-diy/turntable-light.webp docs/revd-diy/turntable-dark.webp _site/media/
           touch _site/.nojekyll
           ls -lR _site
       - uses: actions/upload-pages-artifact@v3
