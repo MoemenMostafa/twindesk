@@ -90,6 +90,7 @@ picture, with a 3D view of the board and case (download it and open it in a brow
 | 🔧 | **Build the kit:** solder a handful of through-hole parts on the carrier, plug in an ESP32-DevKitC V4 and an ESP32-C3-Zero, flash both | [Build guide](docs/guide/build-guide.md) |
 | ⚡ | **Flash it:** both chips from Chrome or Edge, nothing to install, or download the files from the latest release | [Browser flasher](https://moemenmostafa.github.io/twindesk/flash/) · [Releases](https://github.com/MoemenMostafa/twindesk/releases/latest) |
 | 🖥️ | **Use it:** pair the keyboard, mouse and both PCs, set up your desk | [User guide](docs/guide/user-guide.md) |
+| 🛒 | **Get the kit:** Solder kit $34 or No-solder kit $49, without the two dev boards. Ships from Germany to Europe, Canada and Asia, not to the USA for now | [Tindie](https://www.tindie.com/products/mosdiy/twindesk-rev-d-kit-solder-or-no-solder/) |
 | 🏭 | **Make your own boards:** Gerbers and order notes for JLCPCB | [`hardware/jlcpcb-revd-diy/`](hardware/jlcpcb-revd-diy/ORDER_NOTES.md) |
 
 ## Status
