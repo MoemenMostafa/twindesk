@@ -1506,9 +1506,10 @@ function partMesh(p){
        bottom 11 mm above the carrier), a 13 mm switch, 3 mm LEDs, and axial parts lying flat */
     case 'fhdr': {add(w,h,d,M.chip,w/2,h/2,d/2);const n=Math.round(Math.max(w,d)/2.54);
       for(let i=0;i<n;i++){const a=1.27+i*2.54;if(w>d)add(1,.05,1,M.dark,a,h+.02,d/2);else add(1,.05,1,M.dark,w/2,h+.02,a);}break;}
-    case 'devkit': {const x0=6.04,z0=11;                       /* x0: the DevKit's own PCB starts 6 mm in; the WROOM antenna overhangs it */
-      [1.27,d-1.27].forEach(z=>add(48.26,2.5,2.54,M.chip,x0+.03+24.13,8.5+1.25,z));          /* male header plastic */
-      add(w-x0,1.6,d,M.dkPcb,(x0+w)/2,z0+.8,d/2);
+    case 'devkit': {const z0=11,hx=RD.j1(1)[0]-1.27-p.x;     /* the measured clone: PCB 0..w, no antenna overhang;
+                                                               male header from hx (2.93), in line with J1/J2 */
+      [1.27,d-1.27].forEach(z=>add(48.26,2.5,2.54,M.chip,hx+24.13,8.5+1.25,z));               /* male header plastic */
+      add(w,1.6,d,M.dkPcb,w/2,z0+.8,d/2);
       const mz0=4.97,mz1=22.97,mt=z0+1.6;                       /* WROOM-32E: 25.5 x 18, antenna end at x 0 */
       add(25.5,.8,mz1-mz0,M.modPcb,12.75,mt+.4,(mz0+mz1)/2);
       add(18.1,2.3,mz1-mz0-.8,M.metal,7+9.05,mt+.8+1.15,(mz0+mz1)/2);
