@@ -103,7 +103,12 @@ picture, with a 3D view of the board and case (download it and open it in a brow
 | ⏳ | Case: drawn from caliper measurements of both dev boards and **printed** (34 g for base, cover and button cap); fit with the carrier and both boards is checked once the PCBs arrive |
 | ⏳ | Windows: pairs as a standard Bluetooth keyboard and mouse; not yet tested in daily use |
 
-⭐ **Star or watch the repo to follow along:** the first carrier boards are on order, and build
+<p align="center">
+  <img src="docs/revd-diy/photo-case-printed.jpg" alt="Photo of the printed Twindesk case, closed and empty, sitting on the breadboard prototype with the ESP32-DevKitC and the ESP32-C3-Zero wired with jumpers behind it" width="700">
+  <br><sub>First build photo: the printed case, closed and still empty, on the breadboard prototype that runs the firmware today. The boards go inside once the carrier PCBs arrive.</sub>
+</p>
+
+⭐ **Star or watch the repo to follow along:** the first carrier boards are on order, and more build
 photos and test results will land here.
 
 ## Repository
