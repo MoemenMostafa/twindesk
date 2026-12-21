@@ -100,7 +100,7 @@ picture, with a 3D view of the board and case (download it and open it in a brow
 | ✅ | Firmware runs on the bench: Bluetooth keyboard and mouse, Mac and Linux PCs connected at once, edge switching, chatter filter, helpers for macOS and Linux |
 | ✅ | Flashing both chips through the one USB-C cable |
 | ⏳ | Carrier PCB: routed and checked (R3 330 Ω, LM66100 ideal diode, room for DevKitC clones); **first batch ordered from JLCPCB on 2026-12-20** as bare boards, not delivered or tested yet |
-| ⚠️ | Case: drawn from caliper measurements of both dev boards, **not printed yet** |
+| ⏳ | Case: drawn from caliper measurements of both dev boards and **printed** (34 g for base, cover and button cap); fit with the carrier and both boards is checked once the PCBs arrive |
 | ⏳ | Windows: pairs as a standard Bluetooth keyboard and mouse; not yet tested in daily use |
 
 ⭐ **Star or watch the repo to follow along:** the first carrier boards are on order, and build
