@@ -97,6 +97,10 @@ The cover has two light windows, marked PC 1 and PC 2.
 A keyboard or mouse that goes to sleep after sitting idle does not make the light go dark. The switch
 only reports one that drops while in use.
 
+If the light keeps going dark for a keyboard or mouse you no longer use, or one you paired again,
+forget the old one: in the console, `s` shows which slot is missing, then type `X` and that slot's
+number. Unplugging the switch and plugging it in again also clears it.
+
 A new switch with no keyboard or mouse stored looks for one by itself every 30 seconds. So on the
 first power-up both lights blink for about 10 seconds. Then they show the PCs as usual, and the
 light of the PC with the keyboard goes dark every 2 seconds, because there is no keyboard or mouse
@@ -478,13 +482,13 @@ If you did, type `~run` and press Enter, or unplug the switch and plug it in aga
 | Command | What it does |
 |---|---|
 | `?` or `h` | Show the list of commands. |
-| `s` | Status: which PCs are connected. |
+| `s` | Status: which PCs are connected, and each stored keyboard or mouse with its slot number: connected, asleep or missing. |
 | `m` | Show each PC's settings, whether the switch knows its system, and whether a helper runs on it. |
 | `1` / `2` | Switch to PC 1 / PC 2. |
 | `P` | Pair a keyboard or mouse, and let a new PC pair for 2 minutes (like Right Ctrl + P). |
 | `B` / `C` | Pair, but only a Bluetooth LE (`B`) or only a Classic (`C`) device. Useful for a mouse that does both. |
 | `F` | Forget all keyboards and mice. |
-| `X` then a number | Forget one keyboard or mouse slot. The log shows slot numbers when devices connect ("slot 0 open"). |
+| `X` then a number | Forget one keyboard or mouse slot. `s` lists the slot numbers. |
 | `p` | List the PCs the switch is paired with (the C3-Zero's list; keyboards and mice are not in it). |
 | `d` then a number | Forget PC pairing number n from the `p` list. |
 | `f` | Forget both PCs. |
