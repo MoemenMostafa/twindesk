@@ -2,12 +2,26 @@
 // that drives the pins is ESP-IDF only.
 #include "status_led.h"
 
-uint8_t status_led_bits(int active, uint8_t ready_bits, bool pairing, bool notice, bool status_seen, uint32_t now_ms) {
+// One light by the rules after pairing and the notice: slow blink if its PC is away, the active one
+// on (dark wink if a keyboard or mouse is missing), the other off.
+static bool light_on(int pc, int active, uint8_t ready_bits, bool dev_missing, uint32_t now_ms) {
+    if (!((ready_bits >> pc) & 1)) return (now_ms % 2000) < 500;
+    if (pc != active) return false;
+    return dev_missing ? (now_ms % 2000) < 1700 : true;
+}
+
+uint8_t status_led_bits(int active, uint8_t ready_bits, bool pairing, bool notice, bool status_seen, bool dev_missing,
+                        uint32_t now_ms) {
     if (pairing) return (now_ms % 500) < 250 ? 0x3 : 0x0;
     if (active < 0 || active > 1) return 0;
-    if (notice) return (now_ms % 200) < 100 ? (uint8_t)(1u << active) : 0;
-    if (!status_seen) return 0;
-    return (ready_bits >> active) & 1 ? (uint8_t)(1u << active) : 0;
+    uint8_t bits = 0;
+    for (int pc = 0; pc < 2; pc++) {
+        bool on;
+        if (notice && pc == active) on = (now_ms % 200) < 100;
+        else on = status_seen && light_on(pc, active, ready_bits, dev_missing, now_ms);
+        if (on) bits |= (uint8_t)(1u << pc);
+    }
+    return bits;
 }
 
 #ifdef ESP_PLATFORM
@@ -38,7 +52,7 @@ static void led_task(void *arg) {
         uint8_t ready = (hogp_ready(0) ? 1 : 0) | (hogp_ready(1) ? 2 : 0);
         int64_t now = esp_timer_get_time();
         uint8_t bits = status_led_bits((int)km_core_active(), ready, bt_hid_is_pairing(), now < s_notice_until,
-                                       pclink_status_seen(), (uint32_t)(now / 1000));
+                                       pclink_status_seen(), false, (uint32_t)(now / 1000));
         for (int i = 0; i < 2; i++) gpio_set_level(pins[i], (bits >> i) & 1);
         vTaskDelay(pdMS_TO_TICKS(50));
     }
