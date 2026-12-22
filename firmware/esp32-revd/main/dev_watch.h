@@ -31,3 +31,9 @@ void dw_close(dev_watch_t *w, int slot, uint32_t now_ms);
 dw_state_t dw_state(const dev_watch_t *w, int slot);
 // True if a stored slot (bit n of stored_mask = slot n) is missing, or if nothing is stored.
 bool dw_any_missing(const dev_watch_t *w, uint8_t stored_mask);
+
+#ifdef ESP_PLATFORM
+// Fed by bt_hid_slot_hook (defined in dev_watch.c).
+bool dev_watch_missing(void);   // a stored keyboard/mouse is missing, or none is stored
+void dev_watch_print(void);     // console: one line per stored keyboard/mouse with its state
+#endif

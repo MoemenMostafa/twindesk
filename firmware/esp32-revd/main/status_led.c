@@ -34,6 +34,7 @@ uint8_t status_led_bits(int active, uint8_t ready_bits, bool pairing, bool notic
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "bt_hid.h"
+#include "dev_watch.h"
 #include "hogp.h"
 #include "km_core.h"
 
@@ -52,7 +53,7 @@ static void led_task(void *arg) {
         uint8_t ready = (hogp_ready(0) ? 1 : 0) | (hogp_ready(1) ? 2 : 0);
         int64_t now = esp_timer_get_time();
         uint8_t bits = status_led_bits((int)km_core_active(), ready, bt_hid_is_pairing(), now < s_notice_until,
-                                       pclink_status_seen(), false, (uint32_t)(now / 1000));
+                                       pclink_status_seen(), dev_watch_missing(), (uint32_t)(now / 1000));
         for (int i = 0; i < 2; i++) gpio_set_level(pins[i], (bits >> i) & 1);
         vTaskDelay(pdMS_TO_TICKS(50));
     }

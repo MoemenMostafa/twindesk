@@ -17,7 +17,7 @@ void hogp_smooth(int ms);                              // pointer smoothing dela
 void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p);  // call from the GAP callback
 
 bool hogp_ready(int host);                             // connected and encrypted
-bool pclink_status_seen(void);                         // a PC status has arrived (one chip: the PCs are local, always true)
+bool pclink_status_seen(void);                         // a fresh PC status (under 3 s old; one chip: always true)
 void hogp_kbd(int host, uint8_t mods, const uint8_t keys[6]);
 void hogp_abs(int host, uint8_t buttons, uint16_t x, uint16_t y, int8_t wheel, int8_t pan);  // x, y 0..32767
 void hogp_rel(int host, uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel, int8_t pan);
