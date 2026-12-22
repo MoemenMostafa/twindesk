@@ -90,10 +90,17 @@ The cover has two light windows, marked PC 1 and PC 2.
 | Off | On | PC 2 has the keyboard and mouse, and PC 2 is connected. |
 | Both blink together, about twice a second | | The switch is looking for a keyboard or mouse to pair (about 10 seconds). |
 | The light of the PC with the keyboard flickers fast for 3 seconds | | You pressed Right Ctrl + S, but the switch does not know that PC's system. It typed nothing. See [The quick way: Right Ctrl + S](#the-quick-way-right-ctrl--s). |
-| Off | Off | The PC that has the keyboard and mouse is not connected. Or the switch is still starting. Or the two boards inside are not talking to each other. See [Troubleshooting](#troubleshooting). |
+| A light blinks slowly: on for half a second, off for one and a half | | That PC is not connected. It is off, asleep, out of range, or its Bluetooth is off. The other light carries on as usual. |
+| The light of the PC with the keyboard goes dark for a moment every 2 seconds | | A keyboard or mouse dropped while you were using it. It is switched off, its battery is flat, or it is out of range. The light goes back to steady once it reconnects. |
+| Off | Off | The switch is still starting. Or the two boards inside are not talking to each other. See [Troubleshooting](#troubleshooting). |
+
+A keyboard or mouse that goes to sleep after sitting idle does not make the light go dark. The switch
+only reports one that drops while in use.
 
 A new switch with no keyboard or mouse stored looks for one by itself every 30 seconds. So on the
-first power-up the lights blink for about 10 seconds, then go off, then blink again.
+first power-up both lights blink for about 10 seconds. Then they show the PCs as usual, and the
+light of the PC with the keyboard goes dark every 2 seconds, because there is no keyboard or mouse
+yet. Then they blink again.
 
 ### Which PC it starts on
 
@@ -603,11 +610,14 @@ The update changed how the switch describes its mouse to the PC. The PC still us
 description. Forget the Twindesk device on that PC and pair again. Do this on each PC that shows the
 problem.
 
-### Nothing reaches any PC, and both lights are off
+### Nothing reaches any PC
 
-- The switch may be set to a PC that is not connected. Press the button once, or tap Right Ctrl twice.
-- After power-up, wait a moment for both PCs to reconnect. The switch waits up to 5 seconds for PC 1,
-  then goes to PC 2 if only PC 2 is back.
+- If the light of the PC you are on blinks slowly, that PC is not connected. Press the button once, or
+  tap Right Ctrl twice, to go to the other PC.
+- If that light goes dark for a moment every 2 seconds, a keyboard or mouse has dropped. Check that it
+  is switched on and its battery is not flat, then press a key or move it.
+- If both lights are off: after power-up, wait a moment for both PCs to reconnect. The switch waits
+  up to 5 seconds for PC 1, then goes to PC 2 if only PC 2 is back.
 - If you held the button while plugging in, unplug and plug in again without touching it.
 - If it still does not work, open the console. If the log says "C3 link LOST", the two boards are not
   talking. Unplug the switch, check that both boards sit fully in their sockets, and try again.
@@ -629,7 +639,7 @@ over before you reach the edge.
 
 - Set up the PC. Until then the switch assumes a very wide desktop. You then have to push longer after
   you have been at the far edge.
-- Check that the other PC is connected (its light comes on when you switch to it with the button).
+- Check that the other PC is connected (its light does not blink slowly).
 - Check that Scroll Lock and game mode are off.
 - Let go of all mouse buttons.
 
