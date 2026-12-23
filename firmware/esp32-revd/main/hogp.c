@@ -407,11 +407,25 @@ static int64_t s_pair_until;  // esp_timer time the window closes; 0 = closed
 static bool s_pick_fresh;     // pick_slot_locked: the slot it picked had no PC
 #endif
 
+#if HOGP_CLIP
+/* The attribute table grew (the clipboard characteristic). A PC paired before that keeps its saved
+   copy of the table and never sees the new characteristic, until it is told the table changed. So
+   each PC slot remembers the table version its PC was last told about; a PC that reconnects on an
+   older one gets one Service Changed indication (whole range) once its link is encrypted. Bump
+   DB_VER whenever the table changes again. Needs CONFIG_BT_GATTS_SEND_SERVICE_CHANGE_MANUAL. */
+#define DB_VER 1
+static uint8_t s_dbv[HOGP_HOSTS];  // per slot: DB_VER its PC knows (0 = from before the clipboard)
+#endif
+
 static void owners_load(void) {
     nvs_handle_t h;
     size_t n = sizeof(s_owner);
     if (nvs_open("hogp", NVS_READONLY, &h) == ESP_OK) {
         nvs_get_blob(h, "owners", s_owner, &n);
+#if HOGP_CLIP
+        n = sizeof(s_dbv);
+        nvs_get_blob(h, "dbv", s_dbv, &n);
+#endif
         nvs_close(h);
     }
 }
@@ -524,7 +538,30 @@ static void owner_secured(int i) {
         memcpy(s_owner[i], s_host[i].bda, 6);
         owners_save();
     }
+#if HOGP_CLIP
+    // a new owner found the table as it is now; an old one may still hold the table from before
+    bool tell = s_host[i].used && s_dbv[i] != DB_VER && !changed;
+    bool mark = s_host[i].used && s_dbv[i] != DB_VER;
+    esp_bd_addr_t bda;
+    memcpy(bda, s_host[i].bda, 6);
+#endif
     xSemaphoreGive(s_lock);
+#if HOGP_CLIP
+    if (tell) {
+        esp_err_t e = s_if == ESP_GATT_IF_NONE ? ESP_FAIL : esp_ble_gatts_send_service_change_indication(s_if, bda);
+        ESP_LOGI(TAG, "host %d: told the PC its saved attribute table is out of date (%s)", i, esp_err_to_name(e));
+        mark = e == ESP_OK;
+    }
+    if (mark) {
+        s_dbv[i] = DB_VER;
+        nvs_handle_t h;
+        if (nvs_open("hogp", NVS_READWRITE, &h) == ESP_OK) {
+            nvs_set_blob(h, "dbv", s_dbv, sizeof(s_dbv));
+            nvs_commit(h);
+            nvs_close(h);
+        }
+    }
+#endif
 }
 
 static bool pair_window_open(void) { return s_pair_until && esp_timer_get_time() < s_pair_until; }
@@ -1049,6 +1086,11 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         }
         break;
     }
+#if HOGP_CLIP
+    case ESP_GATTS_SEND_SERVICE_CHANGE_EVT:
+        ESP_LOGI(TAG, "service changed indication: status 0x%x", p->service_change.status);
+        break;
+#endif
     case ESP_GATTS_MTU_EVT: {
         ESP_LOGI(TAG, "conn %d: MTU %d", p->mtu.conn_id, p->mtu.mtu);
         xSemaphoreTake(s_lock, portMAX_DELAY);
