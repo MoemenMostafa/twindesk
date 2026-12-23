@@ -17,6 +17,8 @@ RELEASES = "https://github.com/MoemenMostafa/edge-km-setup/releases"
 
 SETUP_SERVICE = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e01"
 SETUP_CHAR = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e02"
+CLIP_CHAR = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e03"  # shared clipboard (C3 firmware with it)
+CLIP_MAX = 16384
 
 
 # ---- pure logic (tested by test_twindesk_helper.py against ../cases.txt) ----
@@ -87,6 +89,124 @@ def read_cases(path):
                 "version": p[4] or None, "speed": float(p[5]) if p[5] else None,
                 "layout": p[6] or None, "expected": [x for x in p[7].split(";") if x],
             })
+    return cases
+
+
+# ---- shared clipboard packets (pure; tested against ../clip-cases.txt, as the firmware is) ----
+# One packet per write or notification, little-endian. Start: 0x01, id, length u16, CRC-32 u32.
+# Data: 0x02, id, offset u16, bytes. A packet is at most the link's ATT MTU - 3 bytes. Nothing is
+# acknowledged or resent. The text is never logged: lengths only.
+
+def clip_normalize(text):
+    """Line endings as the switch carries them: CRLF and CR become LF."""
+    return text.replace("\r\n", "\n").replace("\r", "\n")
+
+
+def clip_next_id(i):
+    """The next text id: 1..255, wrapping, never 0."""
+    return 1 if i >= 255 or i < 1 else i + 1
+
+
+def clip_packets(data, mtu, ident):
+    """All packets for one text (UTF-8 bytes); [] when it is empty or over CLIP_MAX."""
+    import struct
+    import zlib
+    if not data or len(data) > CLIP_MAX:
+        return []
+    step = mtu - 3 - 4
+    out = [struct.pack("<BBHI", 1, ident, len(data), zlib.crc32(data) & 0xFFFFFFFF)]
+    for off in range(0, len(data), step):
+        out.append(struct.pack("<BBH", 2, ident, off) + data[off:off + step])
+    return out
+
+
+class ClipReceiver:
+    """Puts one text back together from the switch's notifications (rules as clip_xfer.c)."""
+
+    def __init__(self):
+        self.reset()
+
+    def reset(self):
+        self._active = False
+        self._buf = bytearray()
+        self._len = self._crc = self._id = 0
+
+    def feed(self, pkt):
+        """The whole text (bytes) when this packet completed it and the CRC matched, else None."""
+        import struct
+        import zlib
+        pkt = bytes(pkt)
+        if not pkt:
+            return None
+        if pkt[0] == 1:
+            self.reset()  # any Start drops an unfinished text
+            if len(pkt) < 8:
+                return None
+            _, ident, length, crc = struct.unpack("<BBHI", pkt[:8])
+            if length == 0 or length > CLIP_MAX:
+                return None
+            self._active, self._id, self._len, self._crc = True, ident, length, crc
+            return None
+        if pkt[0] != 2 or not self._active:
+            return None
+        chunk = pkt[4:]
+        off = struct.unpack("<H", pkt[2:4])[0] if len(pkt) >= 4 else -1
+        if not chunk or pkt[1] != self._id or off != len(self._buf) or len(self._buf) + len(chunk) > self._len:
+            self.reset()
+            return None
+        self._buf += chunk
+        if len(self._buf) < self._len:
+            return None
+        text, ok = bytes(self._buf), zlib.crc32(self._buf) & 0xFFFFFFFF == self._crc
+        self.reset()
+        return text if ok else None
+
+
+_CLIP_PATTERN = "Twindesk clipboard test \u0645\u0631\u062d\u0628\u0627 \U0001f44b\n".encode("utf-8")
+
+
+def clip_test_text(n):
+    """The made-up bench text, as clip_test_text in the C3 firmware: the pattern repeated, at most
+    n bytes, cut on a UTF-8 character border."""
+    n = min(n, CLIP_MAX)
+    b = (_CLIP_PATTERN * (n // len(_CLIP_PATTERN) + 1))[:n]
+    while b:
+        try:
+            b.decode("utf-8")
+            return b
+        except UnicodeDecodeError:
+            b = b[:-1]
+    return b
+
+
+def read_clip_cases(path):
+    """helper/clip-cases.txt rows as dicts (see the file's header for the format)."""
+    def unescape(t):
+        m = re.fullmatch(r"<(\d+)\u00d7(.)>", t)
+        if m:
+            return m.group(2) * int(m.group(1))
+        return re.sub(r"\\(.)", lambda e: {"n": "\n", "r": "\r"}.get(e.group(1), e.group(1)), t)
+
+    cases = []
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.rstrip("\n")
+            if not line.strip() or line.startswith("#"):
+                continue
+            p = [x.strip() for x in re.split(r"(?<!\\)\|", line)]
+            if len(p) != 5:
+                raise ValueError("bad clip case line: %r" % line)
+            exp = p[4]
+            if exp == "none":
+                packets = None
+            elif exp.startswith("count="):
+                d = dict(kv.split("=") for kv in exp.split())
+                packets = {"count": int(d["count"]), "first": bytes.fromhex(d["first"]),
+                           "last": bytes.fromhex(d["last"])}
+            else:
+                packets = [bytes.fromhex(h) for h in exp.split(";")]
+            cases.append({"name": p[0], "mtu": int(p[1]), "id": int(p[2]), "text": unescape(p[3]),
+                          "packets": packets})
     return cases
 
 

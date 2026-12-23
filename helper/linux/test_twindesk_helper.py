@@ -9,6 +9,7 @@ import twindesk_helper as th  # noqa: E402
 
 CASES = os.path.join(HERE, "..", "cases.txt")
 UPDATE_CASES = os.path.join(HERE, "..", "update-cases.txt")
+CLIP_CASES = os.path.join(HERE, "..", "clip-cases.txt")
 
 
 class SharedCases(unittest.TestCase):
@@ -19,6 +20,88 @@ class SharedCases(unittest.TestCase):
             with self.subTest(c["name"]):
                 got = th.setup_lines(c["os"], c["rects"], c["side"], c["version"], c["speed"], c["layout"])
                 self.assertEqual(got, c["expected"])
+
+
+class Clip(unittest.TestCase):
+    """The clipboard packets, against the cases the firmware's host tests also read."""
+
+    def test_shared_clip_cases(self):
+        cases = th.read_clip_cases(CLIP_CASES)
+        self.assertGreaterEqual(len(cases), 10)
+        for c in cases:
+            with self.subTest(c["name"]):
+                data = th.clip_normalize(c["text"]).encode("utf-8")
+                got = th.clip_packets(data, c["mtu"], c["id"])
+                exp = c["packets"]
+                if exp is None:
+                    self.assertEqual(got, [])
+                    continue
+                if isinstance(exp, dict):
+                    self.assertEqual(len(got), exp["count"])
+                    self.assertEqual(got[0], exp["first"])
+                    self.assertEqual(got[-1], exp["last"])
+                else:
+                    self.assertEqual(got, exp)
+                rx = th.ClipReceiver()
+                results = [rx.feed(p) for p in got]
+                self.assertEqual(results[-1], data)
+                self.assertTrue(all(r is None for r in results[:-1]))
+
+    @staticmethod
+    def _start(ident, data, crc=None):
+        import struct
+        import zlib
+        return struct.pack("<BBHI", 1, ident, len(data), zlib.crc32(data) if crc is None else crc)
+
+    @staticmethod
+    def _data(ident, off, data):
+        import struct
+        return struct.pack("<BBH", 2, ident, off) + data
+
+    def test_receiver_drops(self):
+        S, D = self._start, self._data
+
+        def fresh(text=b"hello", ident=9):
+            rx = th.ClipReceiver()
+            self.assertIsNone(rx.feed(S(ident, text)))
+            return rx
+
+        self.assertIsNone(fresh().feed(D(9, 1, b"ello")))      # gap
+        self.assertIsNone(fresh().feed(D(8, 0, b"hello")))     # another id
+        self.assertIsNone(fresh().feed(D(9, 0, b"hello!")))    # too many bytes
+        rx = th.ClipReceiver()                                 # CRC off by one
+        import zlib
+        rx.feed(S(9, b"hello", (zlib.crc32(b"hello") + 1) & 0xffffffff))
+        self.assertIsNone(rx.feed(D(9, 0, b"hel")))
+        self.assertIsNone(rx.feed(D(9, 3, b"lo")))
+        self.assertIsNone(th.ClipReceiver().feed(D(9, 0, b"hello")))  # nothing active
+        self.assertIsNone(th.ClipReceiver().feed(S(9, b"")))           # length 0
+        rx = th.ClipReceiver()
+        self.assertIsNone(rx.feed(self._start(9, b"a" * 16385)))      # over 16 KB: ignored
+        self.assertIsNone(rx.feed(D(9, 0, b"a")))
+        rx = fresh()
+        self.assertIsNone(rx.feed(D(9, 0, b"")))                       # header only: dropped
+        self.assertIsNone(rx.feed(D(9, 0, b"hello")))                  # and the text is gone
+        self.assertEqual(fresh().feed(D(9, 0, b"hello")), b"hello")   # a good one
+        for second in (5, 6):                                          # any Start restarts
+            rx = fresh(b"abcdef", 5)
+            self.assertIsNone(rx.feed(D(5, 0, b"abc")))
+            self.assertIsNone(rx.feed(S(second, b"xy")))
+            self.assertEqual(rx.feed(D(second, 0, b"xy")), b"xy")
+
+    def test_test_text(self):
+        import zlib
+        self.assertEqual(zlib.crc32(th.clip_test_text(100)), 0x1e63c6c1)
+        self.assertEqual(len(th.clip_test_text(37)), 35)
+        self.assertEqual(zlib.crc32(th.clip_test_text(16384)), 0x8021e4f6)
+
+    def test_ids(self):
+        self.assertEqual(th.clip_next_id(1), 2)
+        self.assertEqual(th.clip_next_id(255), 1)
+        self.assertEqual(th.clip_next_id(0), 1)
+
+    def test_normalize(self):
+        self.assertEqual(th.clip_normalize("a\r\nb\rc\n"), "a\nb\nc\n")
 
 
 class Pure(unittest.TestCase):
