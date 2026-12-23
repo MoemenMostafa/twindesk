@@ -91,6 +91,7 @@ static void on_frame(const km_frame_t *f) {
         case 'W': if (f->len >= 2) hogp_setup_window(p[1]); break;
         case 'A': if (f->len >= 2) hogp_pair_window(p[1]); break;
         case 'O': os_detect_resend(); break;
+        case 'T': if (f->len >= 3) hogp_clip_test(p[1], p[2]); break;  // clipboard test text
         default: break;
         }
         break;
