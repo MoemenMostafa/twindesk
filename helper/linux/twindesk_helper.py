@@ -17,7 +17,8 @@ RELEASES = "https://github.com/MoemenMostafa/edge-km-setup/releases"
 
 SETUP_SERVICE = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e01"
 SETUP_CHAR = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e02"
-CLIP_CHAR = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e03"  # shared clipboard (C3 firmware with it)
+CLIP_SERVICE = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e04"  # shared clipboard (C3 firmware with it)
+CLIP_CHAR = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e03"
 CLIP_MAX = 16384
 
 

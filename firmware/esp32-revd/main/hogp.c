@@ -191,33 +191,40 @@ static const esp_gatts_attr_db_t dis_db[D_NB] = {
 static const uint8_t UUID_SETUP_SVC[16] = {0x01, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
 static const uint8_t UUID_SETUP_CHR[16] = {0x02, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
 static uint8_t setup_val[48];
-#if HOGP_CLIP
-/* Shared clipboard (two chips only): characteristic ...03, write without response + notify, both
-   only on an encrypted link. Packets: clip_xfer.h; which PC gets which text: clip_hub.h. At the end
-   of the setup table, so no handle that PCs have cached moves. The text is never logged. */
-static const uint8_t UUID_CLIP_CHR[16] = {0x03, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
-static uint8_t clip_val[61];
-static uint8_t clip_ccc[2];
-enum { S_SVC, S_VAL_C, S_VAL, S_CLIP_C, S_CLIP, S_CLIP_CCC, S_NB };
-#else
 enum { S_SVC, S_VAL_C, S_VAL, S_NB };
-#endif
 static const esp_gatts_attr_db_t setup_db[S_NB] = {
     [S_SVC] = {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, (uint8_t *)&UUID_PRI, ESP_GATT_PERM_READ, 16, 16, (uint8_t *)UUID_SETUP_SVC}},
     [S_VAL_C] = CHR(P_RWW),
     [S_VAL] = {{ESP_GATT_RSP_BY_APP}, {ESP_UUID_LEN_128, (uint8_t *)UUID_SETUP_CHR, ESP_GATT_PERM_READ | ESP_GATT_PERM_WRITE,
                sizeof(setup_val), 0, setup_val}},
-#if HOGP_CLIP
-    [S_CLIP_C] = CHR(P_WNR_N),
-    [S_CLIP] = {{ESP_GATT_RSP_BY_APP}, {ESP_UUID_LEN_128, (uint8_t *)UUID_CLIP_CHR, ESP_GATT_PERM_WRITE_ENCRYPTED,
-                sizeof(clip_val), 0, clip_val}},
-    [S_CLIP_CCC] = CCC(clip_ccc),
-#endif
 };
+
+#if HOGP_CLIP
+/* Shared clipboard (two chips only): its own service ...04 with one characteristic ...03, write
+   without response + notify, both only on an encrypted link. Packets: clip_xfer.h; which PC gets
+   which text: clip_hub.h. The text is never logged.
+   Created last, so no handle PCs have saved moves. Its own service, not an extra characteristic at
+   the end of the setup service: the last service always reports its range as ending at 0xffff, so a
+   PC that saved the table before (BlueZ, seen) re-reads the services after Service Changed, finds
+   the setup service "unchanged" and never looks inside it. Never grow the last service: add one. */
+static const uint8_t UUID_CLIP_SVC[16] = {0x04, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
+static const uint8_t UUID_CLIP_CHR[16] = {0x03, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
+static uint8_t clip_val[61];
+static uint8_t clip_ccc[2];
+enum { C_SVC, C_VAL_C, C_VAL, C_CCC, C_NB };
+static const esp_gatts_attr_db_t clip_db[C_NB] = {
+    [C_SVC] = {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, (uint8_t *)&UUID_PRI, ESP_GATT_PERM_READ, 16, 16, (uint8_t *)UUID_CLIP_SVC}},
+    [C_VAL_C] = CHR(P_WNR_N),
+    [C_VAL] = {{ESP_GATT_RSP_BY_APP}, {ESP_UUID_LEN_128, (uint8_t *)UUID_CLIP_CHR, ESP_GATT_PERM_WRITE_ENCRYPTED,
+               sizeof(clip_val), 0, clip_val}},
+    [C_CCC] = CCC(clip_ccc),
+};
+static uint16_t clip_h[C_NB];
+#endif
 
 static uint16_t hid_h[H_NB], abs_h[A_NB], set_h[S_NB];
 #if HOGP_CLIP
-#define IS_CLIP_CCC(h) ((h) == set_h[S_CLIP_CCC] && set_h[S_CLIP_CCC])
+#define IS_CLIP_CCC(h) ((h) == clip_h[C_CCC] && clip_h[C_CCC])
 #else
 #define IS_CLIP_CCC(h) false
 #endif
@@ -415,7 +422,7 @@ static bool s_pick_fresh;     // pick_slot_locked: the slot it picked had no PC
    older one gets one Service Changed indication (whole range), 3 s after its link is encrypted (sent
    at once, BlueZ ignored it: its client was still setting up). Bump DB_VER whenever the table
    changes again. Needs CONFIG_BT_GATTS_SEND_SERVICE_CHANGE_MANUAL. NVS key "dbver". */
-#define DB_VER 1
+#define DB_VER 3  // the clipboard in its own service (1 and 2: bench builds only)
 #define DB_TELL_US 3000000
 static uint8_t s_dbv[HOGP_HOSTS];  // per slot: DB_VER its PC knows (0 = from before the clipboard)
 #endif
@@ -907,6 +914,9 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         if (uuid == UUID_HID && p->add_attr_tab.svc_inst_id == 0) memcpy(hid_h, p->add_attr_tab.handles, sizeof(hid_h));
         if (uuid == UUID_HID && p->add_attr_tab.svc_inst_id == 3) memcpy(abs_h, p->add_attr_tab.handles, sizeof(abs_h));
         if (p->add_attr_tab.svc_inst_id == 4) memcpy(set_h, p->add_attr_tab.handles, sizeof(set_h));
+#if HOGP_CLIP
+        if (p->add_attr_tab.svc_inst_id == 5) memcpy(clip_h, p->add_attr_tab.handles, sizeof(clip_h));
+#endif
         esp_ble_gatts_start_service(p->add_attr_tab.handles[0]);
         break;
     }
@@ -923,6 +933,11 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         } else if (s_svc_started == 1) {
             s_svc_started++;
             esp_ble_gatts_create_attr_tab(setup_db, gif, S_NB, 4);  // after the others: their handles don't move
+#if HOGP_CLIP
+        } else if (s_svc_started == 2) {
+            s_svc_started++;
+            esp_ble_gatts_create_attr_tab(clip_db, gif, C_NB, 5);  // last of all (see clip_db)
+#endif
         } else {
             ESP_LOGI(TAG, "services ready");
         }
@@ -1035,7 +1050,7 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
             ESP_LOGI(TAG, "host %d: setup \"%s\"", pc, line);
             if (pc >= 0 && s_setup_cb) s_setup_cb(pc, line);
 #if HOGP_CLIP
-        } else if (h == set_h[S_CLIP] && set_h[S_CLIP]) {
+        } else if (h == clip_h[C_VAL] && clip_h[C_VAL]) {
             if (p->write.need_rsp) {
                 // write without response only: a Write Request left unanswered would stall the PC's
                 // ATT and drop its whole link 30 s later. Refuse it so a wrong helper shows at once.
@@ -1138,7 +1153,7 @@ static bool notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t le
         if (err == ESP_OK) s_host[host].sent++;
         else s_host[host].failed++;
 #if HOGP_CLIP
-        if (err == ESP_OK && handle != set_h[S_CLIP]) s_host[host].input_us = esp_timer_get_time();
+        if (err == ESP_OK && handle != clip_h[C_VAL]) s_host[host].input_us = esp_timer_get_time();
 #endif
     }
     xSemaphoreGive(s_lock);
@@ -1465,7 +1480,7 @@ static void clip_pump(int i) {
     if (max > sizeof(clip_val)) max = sizeof(clip_val);
     uint16_t n = idle ? clip_hub_peek(&s_clip, i, buf, max) : 0;
     xSemaphoreGive(s_lock);
-    if (!n || !notify_h(i, set_h[S_CLIP], buf, n)) return;
+    if (!n || !notify_h(i, clip_h[C_VAL], buf, n)) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
     bool done = clip_hub_sent(&s_clip, i, max, buf, n);
     uint8_t id = s_clip.s[i].tx.id;

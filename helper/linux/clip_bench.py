@@ -65,7 +65,7 @@ def cmd_send(n):
         return 2
     from gi.repository import GLib
     bus, name, path = found
-    data = th.clip_test_text(n)
+    data = th.clip_test_text(n) if n <= th.CLIP_MAX else b"x" * n  # over the limit: clip_packets refuses it
     if len(data) != n:
         print("note: %d bytes asked, %d sent (cut on a character border)" % (n, len(data)))
     mtu = chunk_mtu(bus, path)
