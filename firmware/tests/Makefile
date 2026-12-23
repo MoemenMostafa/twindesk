@@ -2,7 +2,7 @@ CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined
 SRC = test_main.c ../common/km_proto.c ../common/hid_parser.c ../rp2040-a/src/km_core.c
 INC = -I../common -I../rp2040-a/src
 
-run: test_km test_curves test_track test_led test_bridge test_keymap test_debounce test_setup_os
+run: test_km test_curves test_track test_led test_bridge test_keymap test_debounce test_setup_os test_clip
 	./test_km
 	./test_curves
 	./test_track
@@ -11,6 +11,7 @@ run: test_km test_curves test_track test_led test_bridge test_keymap test_deboun
 	./test_keymap
 	./test_debounce
 	./test_setup_os
+	./test_clip
 
 test_curves: test_curves.c ../esp32-revd/main/ptr_curves.c ../esp32-revd/main/ptr_curves.h
 	$(CC) $(CFLAGS) -I../esp32-revd/main -o $@ test_curves.c ../esp32-revd/main/ptr_curves.c -lm
@@ -33,10 +34,13 @@ test_debounce: test_debounce.c ../esp32-revd/main/kbd_debounce.c ../esp32-revd/m
 test_setup_os: test_setup_os.c ../esp32-revd/main/setup_os.c ../esp32-revd/main/setup_os.h
 	$(CC) $(CFLAGS) -I../esp32-revd/main -o $@ test_setup_os.c ../esp32-revd/main/setup_os.c
 
+test_clip: test_clip.c ../c3-revd/main/clip_xfer.c ../c3-revd/main/clip_xfer.h
+	$(CC) $(CFLAGS) -I../c3-revd/main -o $@ test_clip.c ../c3-revd/main/clip_xfer.c
+
 test_km: $(SRC) ../common/*.h ../rp2040-a/src/km_core.h
 	$(CC) $(CFLAGS) $(INC) -o $@ $(SRC) -lm
 
 clean:
-	rm -f test_km test_curves test_track test_led test_bridge test_keymap test_debounce test_setup_os
+	rm -f test_km test_curves test_track test_led test_bridge test_keymap test_debounce test_setup_os test_clip
 
 .PHONY: run clean

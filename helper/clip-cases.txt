@@ -1,0 +1,19 @@
+# Shared clipboard packet cases (spec 2026-12-20-shared-clipboard-design.md), read by the firmware
+# host tests (firmware/tests/test_clip.c) and the helpers' tests so the format can't drift.
+# Lines starting with # are comments. Fields are trimmed.
+# name | mtu | id | text | packets
+# text: the clipboard text BEFORE line-ending normalization ("\r\n" and "\r" become "\n"); escapes
+#   \n \r \\ \| ; <N×c> = the character c N times. Packets are of the normalized text, as UTF-8.
+# packets: hex packets joined by ; | none (nothing is sent) | count=N first=HEX last=HEX
+# Values made with Python's zlib.crc32 and struct (Start: 01 id len:u16 crc:u32; Data: 02 id off:u16 bytes,
+# mtu - 7 text bytes per Data), not with the code under test.
+ascii line | 23 | 1 | hello twindesk\n | 01010f004e7e5110;0201000068656c6c6f207477696e6465736b0a
+empty | 23 | 1 |  | none
+crlf text | 23 | 2 | a\r\nb\rc | 01020500a28eca68;02020000610a620a63
+exactly one chunk and a bit | 23 | 4 | 0123456789abcdef0123 | 01041400c242c31d;0204000030313233343536373839616263646566;0204100030313233
+emoji split across chunks | 23 | 3 | xyمرحبا 👋 hi | 01031400a35e5cb3;020300007879d985d8b1d8add8a8d8a720f09f91;020310008b206869
+arabic split across chunks | 23 | 5 | abcdefghijklmnoمرحبا | 010519001aef248c;020500006162636465666768696a6b6c6d6e6fd9;0205100085d8b1d8add8a8d8a7
+emoji at mtu 64 | 64 | 255 | xyمرحبا 👋 hi | 01ff1400a35e5cb3;02ff00007879d985d8b1d8add8a8d8a720f09f918b206869
+16384 bytes mtu 23 | 23 | 7 | <16384×a> | count=1025 first=01070040fb44eeeb last=0207f03f61616161616161616161616161616161
+16384 bytes mtu 64 | 64 | 7 | <16384×a> | count=289 first=01070040fb44eeeb last=0207e73f61616161616161616161616161616161616161616161616161
+16385 bytes refused | 23 | 1 | <16385×a> | none
