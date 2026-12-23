@@ -4,7 +4,8 @@
 Talks to the switch's clipboard characteristic over BlueZ, on a PC already connected to
 "Twindesk PC n" with C3 firmware that has the characteristic:
 
-  clip_bench.py listen [--show]      switch on notifications; report every complete text
+  clip_bench.py listen [--show] [--secs N]  switch on notifications; report every complete text
+                                    (and, at the end, how many packet signals arrived)
   clip_bench.py send <n>             send the made-up test text of n bytes (paced, 15 ms a packet)
   clip_bench.py subscribe-loop <k>   switch notifications on and off k times, 1 s apart
 
@@ -82,7 +83,7 @@ def cmd_send(n):
     return 0
 
 
-def cmd_listen(show):
+def cmd_listen(show, secs=0):
     found = find_clip()
     if not found:
         print(NO_SWITCH)
@@ -90,11 +91,13 @@ def cmd_listen(show):
     from gi.repository import GLib
     bus, name, path = found
     rx = th.ClipReceiver()
+    seen = [0]
 
     def changed(_bus, _sender, _path, _iface, _signal, params):
         iface, props, _ = params.unpack()
         if iface != CHAR_IF or "Value" not in props:
             return
+        seen[0] += 1
         text = rx.feed(bytes(props["Value"]))
         if text is None:
             return
@@ -107,14 +110,19 @@ def cmd_listen(show):
     bus.signal_subscribe("org.bluez", "org.freedesktop.DBus.Properties", "PropertiesChanged", path, None, 0, changed)
     call(bus, path, "StartNotify")
     print("listening on %s (MTU %d); Ctrl+C to stop" % (name, chunk_mtu(bus, path)), flush=True)
+    loop = GLib.MainLoop()
+    if secs:
+        GLib.timeout_add_seconds(secs, loop.quit)
     try:
-        GLib.MainLoop().run()
+        loop.run()
     except KeyboardInterrupt:
         pass
     try:
         call(bus, path, "StopNotify")
     except GLib.Error:
         pass
+    mtu = chunk_mtu(bus, path)
+    print("%d packet signal(s) arrived (a 16 KB text at MTU %d is %d packets)" % (seen[0], mtu, len(th.clip_packets(b"x" * th.CLIP_MAX, mtu, 1))))
     return 0
 
 
@@ -142,7 +150,8 @@ def cmd_subscribe_loop(k):
 def main(argv):
     try:
         if len(argv) >= 2 and argv[1] == "listen":
-            return cmd_listen("--show" in argv[2:])
+            secs = int(argv[argv.index("--secs") + 1]) if "--secs" in argv else 0
+            return cmd_listen("--show" in argv[2:], secs)
         if len(argv) == 3 and argv[1] == "send":
             return cmd_send(int(argv[2]))
         if len(argv) == 3 and argv[1] == "subscribe-loop":
