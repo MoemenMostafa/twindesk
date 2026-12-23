@@ -235,6 +235,7 @@ typedef struct {
     uint16_t mtu;       // ATT MTU of this link (23 until the PC raises it)
 #if HOGP_CLIP
     int64_t input_us;   // last key, click or move report queued on this link (clipboard packets wait)
+    int64_t tell_at;    // esp_timer time to send this PC the Service Changed indication (0 = none)
 #endif
     uint32_t sent, failed, merged, congestions;
     bool asked_timeout;     // asked this PC once for a longer supervision timeout
@@ -411,9 +412,11 @@ static bool s_pick_fresh;     // pick_slot_locked: the slot it picked had no PC
 /* The attribute table grew (the clipboard characteristic). A PC paired before that keeps its saved
    copy of the table and never sees the new characteristic, until it is told the table changed. So
    each PC slot remembers the table version its PC was last told about; a PC that reconnects on an
-   older one gets one Service Changed indication (whole range) once its link is encrypted. Bump
-   DB_VER whenever the table changes again. Needs CONFIG_BT_GATTS_SEND_SERVICE_CHANGE_MANUAL. */
+   older one gets one Service Changed indication (whole range), 3 s after its link is encrypted (sent
+   at once, BlueZ ignored it: its client was still setting up). Bump DB_VER whenever the table
+   changes again. Needs CONFIG_BT_GATTS_SEND_SERVICE_CHANGE_MANUAL. NVS key "dbver". */
 #define DB_VER 1
+#define DB_TELL_US 3000000
 static uint8_t s_dbv[HOGP_HOSTS];  // per slot: DB_VER its PC knows (0 = from before the clipboard)
 #endif
 
@@ -424,7 +427,7 @@ static void owners_load(void) {
         nvs_get_blob(h, "owners", s_owner, &n);
 #if HOGP_CLIP
         n = sizeof(s_dbv);
-        nvs_get_blob(h, "dbv", s_dbv, &n);
+        nvs_get_blob(h, "dbver", s_dbv, &n);
 #endif
         nvs_close(h);
     }
@@ -530,6 +533,18 @@ static void bond_reload(int host, const uint8_t *bda) {
 }
 
 // The link on slot i is encrypted: a bonded PC, or one that just paired. The slot is that PC's now.
+#if HOGP_CLIP
+static void db_mark(int i) {
+    s_dbv[i] = DB_VER;
+    nvs_handle_t h;
+    if (nvs_open("hogp", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_blob(h, "dbver", s_dbv, sizeof(s_dbv));
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+#endif
+
 static void owner_secured(int i) {
     if (i < 0 || i >= HOGP_HOSTS) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -540,27 +555,12 @@ static void owner_secured(int i) {
     }
 #if HOGP_CLIP
     // a new owner found the table as it is now; an old one may still hold the table from before
-    bool tell = s_host[i].used && s_dbv[i] != DB_VER && !changed;
-    bool mark = s_host[i].used && s_dbv[i] != DB_VER;
-    esp_bd_addr_t bda;
-    memcpy(bda, s_host[i].bda, 6);
+    bool old = s_host[i].used && s_dbv[i] != DB_VER;
+    if (old && !changed && !s_host[i].tell_at) s_host[i].tell_at = esp_timer_get_time() + DB_TELL_US;  // db_tell
 #endif
     xSemaphoreGive(s_lock);
 #if HOGP_CLIP
-    if (tell) {
-        esp_err_t e = s_if == ESP_GATT_IF_NONE ? ESP_FAIL : esp_ble_gatts_send_service_change_indication(s_if, bda);
-        ESP_LOGI(TAG, "host %d: told the PC its saved attribute table is out of date (%s)", i, esp_err_to_name(e));
-        mark = e == ESP_OK;
-    }
-    if (mark) {
-        s_dbv[i] = DB_VER;
-        nvs_handle_t h;
-        if (nvs_open("hogp", NVS_READWRITE, &h) == ESP_OK) {
-            nvs_set_blob(h, "dbv", s_dbv, sizeof(s_dbv));
-            nvs_commit(h);
-            nvs_close(h);
-        }
-    }
+    if (old && changed) db_mark(i);
 #endif
 }
 
@@ -1438,6 +1438,20 @@ static void slow_check(int i) {
    click or move report for CLIP_HOLD_US (so the next one never finds a clipboard packet ahead of it
    in the queue). Keys, clicks and moves always go first. A refused packet goes out again next time. */
 #define CLIP_HOLD_US 50000
+// The Service Changed indication owner_secured planned for PC i, once its time has come.
+static void db_tell(int i) {
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool due = s_host[i].tell_at && esp_timer_get_time() >= s_host[i].tell_at && s_host[i].used && s_host[i].enc;
+    if (due || !s_host[i].used) s_host[i].tell_at = 0;
+    esp_bd_addr_t bda;
+    memcpy(bda, s_host[i].bda, 6);
+    xSemaphoreGive(s_lock);
+    if (!due) return;
+    esp_err_t e = s_if == ESP_GATT_IF_NONE ? ESP_FAIL : esp_ble_gatts_send_service_change_indication(s_if, bda);
+    ESP_LOGI(TAG, "host %d: told the PC its saved attribute table is out of date (%s)", i, esp_err_to_name(e));
+    if (e == ESP_OK) db_mark(i);
+}
+
 static void clip_pump(int i) {
     uint8_t buf[64];
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -1489,6 +1503,7 @@ static void abs_task(void *arg) {
             if (send) notify_h(i, abs_h[A_IN], r, sizeof(r));
             push_drain(i);
 #if HOGP_CLIP
+            db_tell(i);
             clip_pump(i);
 #endif
         }
