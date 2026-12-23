@@ -61,8 +61,12 @@ uint16_t clip_hub_peek(const clip_hub_t *h, int slot, uint8_t *out, uint16_t max
     return clip_tx_peek(&h->s[slot].tx, out, max);
 }
 
-bool clip_hub_sent(clip_hub_t *h, int slot, uint16_t max) {
-    if (!ok_slot(slot) || !h->s[slot].tx.active) return false;
+bool clip_hub_sent(clip_hub_t *h, int slot, uint16_t max, const uint8_t *pkt, uint16_t n) {
+    if (!ok_slot(slot) || !h->s[slot].tx.active || n < 4) return false;
+    // The lock is free while a packet goes out: a new text may have replaced the one it came from.
+    // Advance only if the packet due now is still that one (type, id, offset or length).
+    uint8_t due[4 + 4];
+    if (clip_tx_peek(&h->s[slot].tx, due, sizeof(due)) < 4 || memcmp(due, pkt, 4) != 0) return false;
     if (!clip_tx_advance(&h->s[slot].tx, max)) return false;
     h->s[slot].done_gen = h->gen;
     return true;

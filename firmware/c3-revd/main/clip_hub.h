@@ -34,5 +34,6 @@ void clip_hub_subscribe(clip_hub_t *h, int slot, bool on, int64_t now_us);
 void clip_hub_disconnect(clip_hub_t *h, int slot);  // unfinished texts both ways dropped; done_gen kept
 // The next notification for `slot`, at most max bytes; 0 = nothing due. Changes nothing.
 uint16_t clip_hub_peek(const clip_hub_t *h, int slot, uint8_t *out, uint16_t max);
-// The peeked packet went out (same max). True when that finished the text to this slot.
-bool clip_hub_sent(clip_hub_t *h, int slot, uint16_t max);
+// The peeked packet (pkt, n bytes) went out, with the same max. Ignored unless it is still the packet
+// due (a new text may have come in meanwhile). True when that finished the text to this slot.
+bool clip_hub_sent(clip_hub_t *h, int slot, uint16_t max, const uint8_t *pkt, uint16_t n);

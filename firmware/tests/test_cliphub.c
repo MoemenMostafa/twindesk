@@ -41,7 +41,7 @@ static int drain(int slot, uint16_t max, int limit) {
         if (!k) break;
         CHECK(k <= max);
         clip_rx_res_t r = clip_rx_feed(&rx, p, k);
-        bool done = clip_hub_sent(&hub, slot, max);
+        bool done = clip_hub_sent(&hub, slot, max, p, k);
         if (r == CLIP_RX_DONE) {
             memcpy(out, rxbuf, rx.len);
             got = rx.len;
@@ -159,14 +159,40 @@ static void refused_packet_repeats(void) {
     clip_hub_subscribe(&hub, 1, true, 0);
     send_all(0, text, 100, 0);
     uint8_t a[64], b[64];
-    CHECK(clip_hub_sent(&hub, 1, 20) == false);  // past the Start
+    uint16_t ns = clip_hub_peek(&hub, 1, a, 20);
+    CHECK(clip_hub_sent(&hub, 1, 20, a, ns) == false);  // past the Start
     uint16_t na = clip_hub_peek(&hub, 1, a, 20);
     uint16_t nb = clip_hub_peek(&hub, 1, b, 20);  // refused: asked again
     CHECK(na == nb && na == 20 && !memcmp(a, b, na));
     uint16_t off = (uint16_t)(a[2] | a[3] << 8);
-    clip_hub_sent(&hub, 1, 20);
+    clip_hub_sent(&hub, 1, 20, a, na);
     nb = clip_hub_peek(&hub, 1, b, 20);
     CHECK(nb > 4 && (uint16_t)(b[2] | b[3] << 8) == off + 16);
+}
+
+// A new text lands while a packet of the old one is on its way (the lock is free during notify):
+// the old packet's "sent" must not eat the new text's Start.
+static void put_between_peek_and_sent(void) {
+    reset();
+    char text[100];
+    memset(text, 'o', sizeof(text));
+    clip_hub_subscribe(&hub, 1, true, 0);
+    send_all(0, text, 100, 0);
+    uint8_t p[64];
+    uint16_t n = clip_hub_peek(&hub, 1, p, 20);
+    CHECK(clip_hub_sent(&hub, 1, 20, p, n) == false);  // the Start of "ooo…" went out
+    n = clip_hub_peek(&hub, 1, p, 20);                  // a Data of "ooo…" is on its way
+    send_all(0, "second", 6, 1000);                      // meanwhile PC 1 copies again
+    CHECK(clip_hub_sent(&hub, 1, 20, p, n) == false);   // the old packet: nothing of "second" moves
+    CHECK(clip_hub_peek(&hub, 1, p, 20) == 8 && p[0] == CLIP_START);
+    CHECK(drain(1, 20, 0) == 6 && !memcmp(out, "second", 6));
+    // and a Start peeked before a restart doesn't count for the restarted text either
+    send_all(0, text, 100, 2000);
+    n = clip_hub_peek(&hub, 1, p, 20);
+    send_all(0, "third", 5, 3000);
+    CHECK(clip_hub_sent(&hub, 1, 20, p, n) == false);
+    CHECK(clip_hub_peek(&hub, 1, p, 20) == 8 && p[0] == CLIP_START);
+    CHECK(drain(1, 20, 0) == 5 && !memcmp(out, "third", 5));
 }
 
 static void ids_wrap(void) {
@@ -190,7 +216,7 @@ static void bad_slot(void) {
     CHECK(clip_hub_write(&hub, 2, p, 8, 0) == CLIP_RX_IGNORED);
     CHECK(clip_hub_write(&hub, -1, p, 8, 0) == CLIP_RX_IGNORED);
     CHECK(clip_hub_peek(&hub, -1, p, 8) == 0);
-    CHECK(clip_hub_sent(&hub, 2, 20) == false);
+    CHECK(clip_hub_sent(&hub, 2, 20, p, 8) == false);
     clip_hub_subscribe(&hub, 5, true, 0);
     clip_hub_disconnect(&hub, -3);
     clip_hub_put(&hub, 7, (const uint8_t *)"x", 1, 0);
@@ -206,6 +232,7 @@ int main(void) {
     disconnect_mid_send();
     disconnect_mid_receive();
     refused_packet_repeats();
+    put_between_peek_and_sent();
     ids_wrap();
     bad_slot();
     if (fails) {

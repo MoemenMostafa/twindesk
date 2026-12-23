@@ -233,6 +233,9 @@ typedef struct {
     esp_bd_addr_t bda;
     uint16_t interval;  // units of 1.25 ms
     uint16_t mtu;       // ATT MTU of this link (23 until the PC raises it)
+#if HOGP_CLIP
+    int64_t input_us;   // last key, click or move report queued on this link (clipboard packets wait)
+#endif
     uint32_t sent, failed, merged, congestions;
     bool asked_timeout;     // asked this PC once for a longer supervision timeout
     bool asked_enc;         // still not encrypted 2 s after connecting: we asked for it (host_check)
@@ -996,6 +999,12 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
             if (pc >= 0 && s_setup_cb) s_setup_cb(pc, line);
 #if HOGP_CLIP
         } else if (h == set_h[S_CLIP] && set_h[S_CLIP]) {
+            if (p->write.need_rsp) {
+                // write without response only: a Write Request left unanswered would stall the PC's
+                // ATT and drop its whole link 30 s later. Refuse it so a wrong helper shows at once.
+                esp_ble_gatts_send_response(gif, p->write.conn_id, p->write.trans_id, ESP_GATT_WRITE_NOT_PERMIT, NULL);
+                break;
+            }
             if (i < 0) break;
             xSemaphoreTake(s_lock, portMAX_DELAY);
             clip_rx_res_t r = CLIP_RX_IGNORED;
@@ -1086,6 +1095,9 @@ static bool notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t le
     if (s_host[host].used && s_host[host].conn_id == h.conn_id) {
         if (err == ESP_OK) s_host[host].sent++;
         else s_host[host].failed++;
+#if HOGP_CLIP
+        if (err == ESP_OK && handle != set_h[S_CLIP]) s_host[host].input_us = esp_timer_get_time();
+#endif
     }
     xSemaphoreGive(s_lock);
     return err == ESP_OK;
@@ -1380,21 +1392,26 @@ static void slow_check(int i) {
 
 #if HOGP_CLIP
 /* The next clipboard packet for PC i, only when its link has nothing else to send: not congested,
-   send queue empty, no absolute position, entry push or smoothed relative move waiting. Keys,
-   clicks and moves always go first. A refused packet goes out again next time. */
+   send queue empty, no absolute position, entry push or smoothed relative move waiting, and no key,
+   click or move report for CLIP_HOLD_US (so the next one never finds a clipboard packet ahead of it
+   in the queue). Keys, clicks and moves always go first. A refused packet goes out again next time. */
+#define CLIP_HOLD_US 50000
 static void clip_pump(int i) {
     uint8_t buf[64];
     xSemaphoreTake(s_lock, portMAX_DELAY);
     host_t *h = &s_host[i];
-    bool idle = h->used && h->enc && !h->congested && queue_empty(h) && !h->abs_pending && h->push_left == 0 &&
-                !(s_smooth_ms > 0 && h->rel_mode && (h->rel_x != h->rel_sent_x || h->rel_y != h->rel_sent_y));
+    // a text due first: the link's room is only looked at then (queue_free feeds the pointer pacing)
+    bool idle = s_clip.s[i].tx.active && h->used && h->enc && !h->congested &&
+                esp_timer_get_time() - h->input_us > CLIP_HOLD_US && !h->abs_pending && h->push_left == 0 &&
+                !(s_smooth_ms > 0 && h->rel_mode && (h->rel_x != h->rel_sent_x || h->rel_y != h->rel_sent_y)) &&
+                queue_empty(h);
     uint16_t max = h->mtu > 3 ? (uint16_t)(h->mtu - 3) : 20;
     if (max > sizeof(clip_val)) max = sizeof(clip_val);
     uint16_t n = idle ? clip_hub_peek(&s_clip, i, buf, max) : 0;
     xSemaphoreGive(s_lock);
     if (!n || !notify_h(i, set_h[S_CLIP], buf, n)) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    bool done = clip_hub_sent(&s_clip, i, max);
+    bool done = clip_hub_sent(&s_clip, i, max, buf, n);
     uint8_t id = s_clip.s[i].tx.id;
     uint16_t len = s_clip.len;
     xSemaphoreGive(s_lock);
