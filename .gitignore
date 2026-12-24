@@ -34,3 +34,4 @@ firmware/esp32-bt/managed_components/
 firmware/tests/test_setup_os
 firmware/tests/test_clip
 firmware/tests/test_cliphub
+firmware/tests/test_cliptype
