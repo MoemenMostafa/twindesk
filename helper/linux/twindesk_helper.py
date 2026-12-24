@@ -284,16 +284,13 @@ def is_secret(targets, hint):
     return "x-kde-passwordManagerHint" in targets and (hint or b"").strip() == b"secret"
 
 
-class AgentDedupe:
-    """GTK reports each clipboard change twice: drop the repeat of the previous text."""
-
-    def __init__(self):
-        self._last = None
-
-    def seen(self, text):
-        same = text == self._last
-        self._last = text
-        return same
+def agent_copy_line(targets, hint, text):
+    """What the child says for one clipboard change. Every change is reported, the same text again
+    too: ClipShare drops GTK's double report, and a copy made while unshared is shared when copied
+    again."""
+    if is_secret(targets, hint):
+        return "secret"
+    return agent_line("copy", text) if text else None
 
 
 def fd_watch(fd, callback):
@@ -330,7 +327,6 @@ def run_clip_agent():
         say(agent_line("error", "no X11 display (DISPLAY=%s)" % os.environ.get("DISPLAY", "")))
         return 1
     cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
-    dedupe = AgentDedupe()
 
     def changed(_cb, _ev):
         ok, atoms = cb.wait_for_targets()
@@ -339,12 +335,9 @@ def run_clip_agent():
         if "x-kde-passwordManagerHint" in names:
             sel = cb.wait_for_contents(Gdk.Atom.intern("x-kde-passwordManagerHint", False))
             hint = sel.get_data() if sel else None
-        if is_secret(names, hint):
-            say("secret")
-            return
-        text = cb.wait_for_text()
-        if text and not dedupe.seen(text):
-            say(agent_line("copy", text))
+        line = agent_copy_line(names, hint, None if is_secret(names, hint) else cb.wait_for_text())
+        if line:
+            say(line)
 
     cb.connect("owner-change", changed)
     buf = bytearray()
@@ -1159,7 +1152,8 @@ class ClipAgentProc:
 
 
 CLIP_PACE_MS = 15         # one packet per 15 ms to the switch (≈4 KB/s at MTU 64)
-CLIP_AGENT_RETRY_S = 30   # the child stopped: start it once more after this
+CLIP_AGENT_RETRY_S = 30    # the child stopped: start it once more after this
+CLIP_REFUSED_RETRY_S = 60  # Bluetooth refused the clipboard notifications: ask again this often
 
 
 class Helper:
@@ -1185,6 +1179,13 @@ class Helper:
         self._clip_watch = 0
         self._clip_queue = []
         self._pace = 0
+        self._clip_retry_at = 0
+        self._clip_missing_logged = None
+
+    @staticmethod
+    def _now():
+        import time
+        return time.monotonic()
 
     def lines(self):
         return setup_lines("linux", self.desktop.screens(), self.side, VERSION,
@@ -1248,6 +1249,18 @@ class Helper:
             if self.send(lines):
                 self.last_sent = lines
         self._update_tray()
+        return True
+
+    def every_check(self):
+        """Every 5 s: look for the switch when it isn't found; while it is, take the clipboard
+        notifications again if they were lost (a hangup, or the characteristic only appeared after
+        the switch's Service Changed, as on the first connection after an update)."""
+        if not self.target:
+            return self.check()
+        if self._clip_fd is None and self._now() >= self._clip_retry_at:
+            self._clip_drop()
+            self._clip_connect(self.target[0])
+            self._update_tray()
         return True
 
     def tick(self):
@@ -1320,28 +1333,31 @@ class Helper:
             self._update_tray()
 
     def _clip_connect(self, dev_path):
-        from gi.repository import GLib
         char = self.switch.find_clip(dev_path)
         self._clip_dev = dev_path
         if not char:
             self.clip.available = False
-            log("this switch has no shared clipboard (needs a switch update)")
+            self._clip_retry_at = self._now() + CHECK_S
+            if self._clip_missing_logged != dev_path:
+                self._clip_missing_logged = dev_path
+                log("this switch has no shared clipboard (needs a switch update)")
             return
         try:
             fd, mtu = self.switch.clip_acquire(char)
-        except GLib.Error as e:
+        except self.GLib.Error as e:
             self.clip.link_problem = "Clipboard: Bluetooth refused, see the log"
+            self._clip_retry_at = self._now() + CLIP_REFUSED_RETRY_S
             log("clipboard: Bluetooth refused the notifications: %s" % e.message)
             return
+        self._clip_missing_logged = None
         self._clip_char, self._clip_fd = char, fd
         self.clip.on_connect(mtu)
         self._clip_watch = fd_watch(fd, self._clip_readable)
         log("clipboard: notifications on (MTU %d)" % mtu)
 
     def _clip_readable(self, fd, cond):
-        from gi.repository import GLib
         data = b""
-        if cond & GLib.IOCondition.IN:
+        if cond & self.GLib.IOCondition.IN:
             try:
                 data = os.read(fd, 512)
             except OSError:
@@ -1418,7 +1434,7 @@ class Helper:
         self._start_agent()
         self.check()
         self.switch.watch(self._bt_changed)
-        self.GLib.timeout_add_seconds(CHECK_S, lambda: self.check() if not self.target else True)
+        self.GLib.timeout_add_seconds(CHECK_S, self.every_check)
         self.GLib.timeout_add_seconds(HELLO_S, self.tick)
 
         def first_update_check():

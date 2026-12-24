@@ -557,12 +557,26 @@ class ClipRuntime(unittest.TestCase):
         self.assertFalse(th.is_secret(["UTF8_STRING", "x-kde-passwordManagerHint"], b"no"))
         self.assertFalse(th.is_secret(["UTF8_STRING"], None))
 
-    def test_agent_dedupe_drops_the_double_event(self):
-        d = th.AgentDedupe()
-        self.assertFalse(d.seen("a"))
-        self.assertTrue(d.seen("a"))
-        self.assertFalse(d.seen("b"))
-        self.assertFalse(d.seen("a"))
+    def test_child_reports_every_copy_and_share_drops_the_double_event(self):
+        # the child reports the same text each time; GTK's double report is dropped by ClipShare
+        self.assertEqual(th.agent_copy_line([], None, "a"), th.agent_copy_line([], None, "a"))
+        self.assertEqual(th.agent_copy_line([], None, "a"), th.agent_line("copy", "a"))
+        self.assertEqual(th.agent_copy_line(["x-kde-passwordManagerHint"], b"secret", "pw"), "secret")
+        self.assertIsNone(th.agent_copy_line([], None, ""))
+        s = th.ClipShare()
+        s.on_connect(64)
+        self.assertTrue(s.on_copy("a"))
+        self.assertEqual(s.on_copy("a"), [])  # the second report of the same change
+
+    def test_a_copy_made_while_unshared_is_shared_when_copied_again(self):
+        s = th.ClipShare()
+        self.assertEqual(s.on_copy("x"), [])  # not connected
+        s.on_connect(64)
+        self.assertTrue(s.on_copy("x"))
+        s.set_enabled(False)
+        self.assertEqual(s.on_copy("y"), [])
+        s.set_enabled(True)
+        self.assertTrue(s.on_copy("y"))
 
     def _helper(self):
         import tempfile
@@ -583,6 +597,12 @@ class ClipRuntime(unittest.TestCase):
 
         class GLib:
             timers = []
+
+            class IOCondition:
+                IN, HUP = 1, 16
+
+            class Error(Exception):
+                message = "refused"
 
             @classmethod
             def timeout_add(cls, ms, fn):
@@ -654,6 +674,62 @@ class ClipRuntime(unittest.TestCase):
         s.set_enabled(False)
         s.desktop_problem = "Clipboard: not available on this desktop"
         self.assertEqual(s.status(), "Clipboard: off")
+
+    def _clip_bus(self, h, chars):
+        """h's switch finds the clipboard characteristic as chars says, one answer per look."""
+        logs, t = [], [100.0]
+        r, w = os.pipe()
+        self.addCleanup(lambda: [os.close(f) for f in (r, w) if self._open(f)])
+        h.switch.find_clip = lambda dev: chars.pop(0)
+        h.switch.clip_acquire = lambda c: (r, 64)
+        h.switch.find = lambda: h.target
+        h._clip_fd, h._clip_watch, h._clip_dev, h._clip_char = None, 0, None, None
+        h._clip_retry_at, h._clip_missing_logged = 0, None
+        h._now = lambda: t[0]
+        h.last_sent = ["x"]
+        h.lines = lambda: ["x"]
+        h.target = ("/dev/sw", "Twindesk", "/dev/setup")
+        old_log, old_watch = th.log, th.fd_watch
+        th.log, th.fd_watch = logs.append, lambda fd, cb: 7
+        self.addCleanup(setattr, th, "log", old_log)
+        self.addCleanup(setattr, th, "fd_watch", old_watch)
+        return logs, t, r, w
+
+    @staticmethod
+    def _open(fd):
+        try:
+            os.fstat(fd)
+            return True
+        except OSError:
+            return False
+
+    def test_clip_is_looked_for_again_while_the_switch_stays_connected(self):
+        h = self._helper()
+        logs, t, r, w = self._clip_bus(h, [None, None, "/dev/clip"])
+        h.check()  # first connect after an update: BlueZ still has the old table
+        self.assertFalse(h.clip.available)
+        t[0] += 5
+        h.every_check()  # still missing: logged once only
+        self.assertEqual(sum("no shared clipboard" in m for m in logs), 1)
+        t[0] += 5
+        h.every_check()  # the Service Changed added it
+        self.assertEqual(h._clip_fd, r)
+        self.assertTrue(h.clip.available and h.clip.connected)
+
+    def test_clip_notifications_come_back_after_a_hangup(self):
+        h = self._helper()
+        logs, t, r, w = self._clip_bus(h, ["/dev/clip", "/dev/clip"])
+        h.check()
+        self.assertEqual(h._clip_fd, r)
+        h._clip_readable(r, h.GLib.IOCondition.HUP)  # BlueZ dropped the notify, the link stays
+        self.assertIsNone(h._clip_fd)
+        r2, w2 = os.pipe()
+        self.addCleanup(lambda: [os.close(f) for f in (r2, w2) if self._open(f)])
+        h.switch.clip_acquire = lambda c: (r2, 64)
+        t[0] += 5
+        h.every_check()
+        self.assertEqual(h._clip_fd, r2)
+        self.assertTrue(h.clip.connected)
 
     def test_clip_menu_toggle_saves_and_stops_sharing(self):
         h = self._helper()
