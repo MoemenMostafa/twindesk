@@ -179,6 +179,8 @@ class ClipShare:
         self.enabled = enabled
         self.connected = False
         self.available = True  # the switch has the clipboard characteristic
+        self.desktop_problem = None  # e.g. the clipboard child couldn't run here
+        self.link_problem = None     # e.g. Bluetooth refused the notifications
         self.mtu = 23
         self._id = 0
         self._last = None
@@ -192,6 +194,7 @@ class ClipShare:
 
     def on_connect(self, mtu):
         self.connected, self.available, self.mtu = True, True, mtu or 23
+        self.link_problem = None
         self._rx.reset()
 
     def on_disconnect(self):
@@ -235,9 +238,136 @@ class ClipShare:
     def status(self):
         if not self.enabled:
             return "Clipboard: off"
+        if self.desktop_problem or self.link_problem:
+            return self.desktop_problem or self.link_problem
         if not self.available:
             return "Clipboard: needs a switch update"
         return self._msg or "Clipboard: on"
+
+
+# ---- the clipboard child (a GTK 3 program on X11: XWayland on a Wayland desktop) ----
+# One line each way, the text base64-encoded. Child -> helper: "copy <b64>" (a new text, not a
+# secret, not the same change reported again), "secret" (a secret copy skipped), "ready",
+# "error <reason>". Helper -> child: "set <b64>".
+
+_AGENT_KINDS = ("copy", "set", "secret", "ready", "error")
+
+
+def agent_line(kind, text=None):
+    import base64
+    if text is None:
+        return kind
+    if kind == "error":
+        return "error " + " ".join(text.split())
+    return "%s %s" % (kind, base64.b64encode(text.encode("utf-8")).decode("ascii"))
+
+
+def parse_agent_line(line):
+    """(kind, text or None); (None, None) for anything else."""
+    import base64
+    import binascii
+    kind, _, arg = line.strip().partition(" ")
+    if kind not in _AGENT_KINDS:
+        return (None, None)
+    if kind in ("secret", "ready"):
+        return (kind, None)
+    if kind == "error":
+        return (kind, arg)
+    try:
+        return (kind, base64.b64decode(arg, validate=True).decode("utf-8"))
+    except (binascii.Error, ValueError):
+        return (None, None)
+
+
+def is_secret(targets, hint):
+    """A password manager's copy (KeePassXC, KDE): x-kde-passwordManagerHint says 'secret'."""
+    return "x-kde-passwordManagerHint" in targets and (hint or b"").strip() == b"secret"
+
+
+class AgentDedupe:
+    """GTK reports each clipboard change twice: drop the repeat of the previous text."""
+
+    def __init__(self):
+        self._last = None
+
+    def seen(self, text):
+        same = text == self._last
+        self._last = text
+        return same
+
+
+def fd_watch(fd, callback):
+    """Calls callback(fd, condition) when fd is readable or closed (GLibUnix where PyGObject has it)."""
+    from gi.repository import GLib
+    cond = GLib.IOCondition.IN | GLib.IOCondition.HUP | GLib.IOCondition.ERR
+    try:
+        import gi
+        gi.require_version("GLibUnix", "2.0")
+        from gi.repository import GLibUnix
+        return GLibUnix.fd_add_full(GLib.PRIORITY_DEFAULT, fd, cond, callback)
+    except (ImportError, ValueError, AttributeError):
+        return GLib.unix_fd_add_full(GLib.PRIORITY_DEFAULT, fd, cond, callback)
+
+
+def run_clip_agent():
+    """--clipboard-agent: watch and set the clipboard as an X11 program, talking over stdin/stdout.
+    Never writes the text anywhere else."""
+    os.environ["GDK_BACKEND"] = "x11"
+
+    def say(line):
+        sys.stdout.write(line + "\n")
+        sys.stdout.flush()
+
+    try:
+        import gi
+        gi.require_version("Gtk", "3.0")
+        gi.require_version("Gdk", "3.0")
+        from gi.repository import Gdk, GLib, Gtk
+    except (ImportError, ValueError) as e:
+        say(agent_line("error", "no GTK 3 (%s)" % e))
+        return 1
+    if not Gtk.init_check(sys.argv)[0]:
+        say(agent_line("error", "no X11 display (DISPLAY=%s)" % os.environ.get("DISPLAY", "")))
+        return 1
+    cb = Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD)
+    dedupe = AgentDedupe()
+
+    def changed(_cb, _ev):
+        ok, atoms = cb.wait_for_targets()
+        names = [a.name() for a in atoms] if ok and atoms else []
+        hint = None
+        if "x-kde-passwordManagerHint" in names:
+            sel = cb.wait_for_contents(Gdk.Atom.intern("x-kde-passwordManagerHint", False))
+            hint = sel.get_data() if sel else None
+        if is_secret(names, hint):
+            say("secret")
+            return
+        text = cb.wait_for_text()
+        if text and not dedupe.seen(text):
+            say(agent_line("copy", text))
+
+    cb.connect("owner-change", changed)
+    buf = bytearray()
+
+    def stdin_ready(fd, cond):
+        data = os.read(fd, 65536) if cond & GLib.IOCondition.IN else b""
+        if not data:
+            Gtk.main_quit()
+            return False
+        buf.extend(data)
+        while b"\n" in buf:
+            line, _, rest = bytes(buf).partition(b"\n")
+            buf[:] = rest
+            kind, text = parse_agent_line(line.decode("ascii", "replace"))
+            if kind == "set" and text is not None:
+                cb.set_text(text, -1)
+                cb.store()
+        return True
+
+    fd_watch(sys.stdin.fileno(), stdin_ready)
+    say("ready")
+    Gtk.main()
+    return 0
 
 
 _CLIP_PATTERN = "Twindesk clipboard test \u0645\u0631\u062d\u0628\u0627 \U0001f44b\n".encode("utf-8")
@@ -710,6 +840,45 @@ class Switch:
             log("couldn't send %r: %s" % (line, e.message))
             return False
 
+    def find_clip(self, dev_path):
+        """The clipboard characteristic's path on that device, or None (firmware without it)."""
+        from gi.repository import Gio, GLib
+        try:
+            objs = self.bus.call_sync("org.bluez", "/", "org.freedesktop.DBus.ObjectManager",
+                                      "GetManagedObjects", None, None, Gio.DBusCallFlags.NONE,
+                                      3000, None).unpack()[0]
+        except GLib.Error:
+            return None
+        for cpath, cifs in objs.items():
+            c = cifs.get("org.bluez.GattCharacteristic1")
+            if c and cpath.startswith(dev_path + "/") and c.get("UUID", "").lower() == CLIP_CHAR:
+                return cpath
+        return None
+
+    def clip_acquire(self, char_path):
+        """AcquireNotify: (fd, mtu). Each read of the fd is one notification. Raises GLib.Error."""
+        from gi.repository import Gio, GLib
+        res, fds = self.bus.call_with_unix_fd_list_sync(
+            "org.bluez", char_path, "org.bluez.GattCharacteristic1", "AcquireNotify",
+            GLib.Variant("(a{sv})", ({},)), GLib.VariantType("(hq)"), Gio.DBusCallFlags.NONE,
+            5000, None, None)
+        handle, mtu = res.unpack()
+        return fds.get(handle), mtu
+
+    def clip_write(self, char_path, pkt):
+        """One clipboard packet, written without response (not waited for)."""
+        from gi.repository import Gio, GLib
+        args = GLib.Variant("(aya{sv})", (list(pkt), {"type": GLib.Variant("s", "command")}))
+
+        def done(bus, result):
+            try:
+                bus.call_finish(result)
+            except GLib.Error as e:
+                log("clipboard packet refused: %s" % e.message)
+
+        self.bus.call("org.bluez", char_path, "org.bluez.GattCharacteristic1", "WriteValue", args,
+                      None, Gio.DBusCallFlags.NONE, 3000, None, done)
+
     def watch(self, on_change):
         """Calls on_change when a Bluetooth device connects, disconnects or finishes discovery."""
         if self.bus is None:
@@ -860,8 +1029,8 @@ class Tray:
                  "RegisterStatusNotifierItem", GLib.Variant("(s)", (self.name,)), None,
                  Gio.DBusCallFlags.NONE, 5000, None, done)
 
-    def update(self, version, status, side):
-        items = menu_items(version, status, side)
+    def update(self, version, status, side, clip_on=True, clip_line=None):
+        items = menu_items(version, status, side, clip_on, clip_line)
         if items == self.items:
             return
         self.items = items
@@ -953,6 +1122,46 @@ class Tray:
             invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)
 
 
+class ClipAgentProc:
+    """This helper run again with --clipboard-agent, as a child: lines in, lines out."""
+
+    def __init__(self, on_line, on_exit):
+        from gi.repository import Gio
+        path = os.path.realpath(__file__)
+        self.proc = Gio.Subprocess.new([sys.executable, path, "--clipboard-agent"],
+                                       Gio.SubprocessFlags.STDIN_PIPE | Gio.SubprocessFlags.STDOUT_PIPE)
+        self.out = Gio.DataInputStream.new(self.proc.get_stdout_pipe())
+        self.inp = self.proc.get_stdin_pipe()
+        self.on_line, self.on_exit = on_line, on_exit
+        self._read()
+        self.proc.wait_async(None, lambda p, r: self.on_exit())
+
+    def _read(self):
+        self.out.read_line_async(0, None, self._got)
+
+    def _got(self, stream, result):
+        from gi.repository import GLib
+        try:
+            line, _ = stream.read_line_finish_utf8(result)
+        except GLib.Error:
+            line = None
+        if line is None:
+            return
+        self.on_line(line)
+        self._read()
+
+    def send_line(self, line):
+        from gi.repository import GLib
+        try:
+            self.inp.write_all((line + "\n").encode("ascii"), None)
+        except GLib.Error as e:
+            log("clipboard child: %s" % e.message)
+
+
+CLIP_PACE_MS = 15         # one packet per 15 ms to the switch (≈4 KB/s at MTU 64)
+CLIP_AGENT_RETRY_S = 30   # the child stopped: start it once more after this
+
+
 class Helper:
     def __init__(self):
         from gi.repository import GLib
@@ -967,6 +1176,15 @@ class Helper:
         self.side = load_side(self.conf)
         self.tray = Tray(self._menu_action)
         self.loop = None
+        self.clip = ClipShare(enabled=load_conf(self.conf).get("clipboard", "on") != "off")
+        self.agent = None
+        self._agent_tries = 0
+        self._clip_char = None
+        self._clip_dev = None
+        self._clip_fd = None
+        self._clip_watch = 0
+        self._clip_queue = []
+        self._pace = 0
 
     def lines(self):
         return setup_lines("linux", self.desktop.screens(), self.side, VERSION,
@@ -975,13 +1193,24 @@ class Helper:
     def _update_tray(self):
         if self.tray:
             name = self.target[1] if self.target else None
-            self.tray.update(VERSION, status_text(name, self.desktop.screens()), self.side)
+            self.tray.update(VERSION, status_text(name, self.desktop.screens()), self.side,
+                             clip_on=self.clip.enabled, clip_line=self.clip.status())
 
     def _menu_action(self, action):
         """A click in the top-bar menu (on the main loop)."""
         if action == "quit":
             log("quit from the menu")
             self.loop.quit()
+            return False
+        if action == "clip":
+            self.clip.set_enabled(not self.clip.enabled)
+            conf = load_conf(self.conf)
+            conf["clipboard"] = "on" if self.clip.enabled else "off"
+            save_conf(self.conf, conf)
+            if not self.clip.enabled:
+                self._clip_queue = []
+            log("share clipboard %s" % conf["clipboard"])
+            self._update_tray()
             return False
         if action in ("left", "right"):
             self.side = action
@@ -1009,6 +1238,11 @@ class Helper:
             self.target, self.last_sent = found, None
             if found:
                 log("connected to %s" % found[1])
+        if not found:
+            self._clip_drop()
+        elif found[0] != self._clip_dev or self._clip_fd is None:
+            self._clip_drop()
+            self._clip_connect(found[0])
         if self.target and self.last_sent is None:
             lines = self.lines()
             if self.send(lines):
@@ -1028,6 +1262,109 @@ class Helper:
             self.target = None
         self._update_tray()
         return True
+
+    # ---- shared clipboard ----
+
+    def _start_agent(self):
+        try:
+            self.agent = ClipAgentProc(self._agent_line, self._agent_exited)
+        except Exception as e:  # GLib.Error, OSError
+            log("clipboard child didn't start: %s" % e)
+            self.agent = None
+
+    def _agent_exited(self):
+        self.agent = None
+        self.clip.desktop_problem = "Clipboard: not available on this desktop"
+        self._agent_tries += 1
+        if self._agent_tries < 2:
+            log("clipboard child stopped; starting it again in %d s" % CLIP_AGENT_RETRY_S)
+            self.GLib.timeout_add_seconds(CLIP_AGENT_RETRY_S, lambda: self._start_agent() and False)
+        else:
+            log("clipboard child stopped again: clipboard not shared until the helper restarts")
+        self._update_tray()
+
+    def _agent_line(self, line):
+        kind, text = parse_agent_line(line)
+        if kind == "copy":
+            self._clip_send(self.clip.on_copy(text))
+        elif kind == "secret":
+            log("secret copy skipped")
+        elif kind == "ready":
+            self.clip.desktop_problem = None
+            log("clipboard child ready")
+        elif kind == "error":
+            log("clipboard not available on this desktop: %s" % text)
+        self._update_tray()
+
+    def _clip_send(self, packets):
+        if not packets:
+            return
+        self._clip_queue = list(packets)  # a new copy replaces what is still waiting
+        log("clipboard: sending %d packets" % len(packets))
+        if not self._pace:
+            self._pace = self.GLib.timeout_add(CLIP_PACE_MS, self._clip_tick)
+
+    def _clip_tick(self):
+        if not self._clip_queue or not self._clip_char:
+            self._pace = 0
+            return False
+        self.switch.clip_write(self._clip_char, self._clip_queue.pop(0))
+        return True
+
+    def _clip_notified(self, data):
+        text = self.clip.on_packet(data)
+        if text is not None:
+            log("clipboard: got %d bytes from the other PC" % len(text.encode("utf-8")))
+            if self.agent:
+                self.agent.send_line(agent_line("set", text))
+            self._update_tray()
+
+    def _clip_connect(self, dev_path):
+        from gi.repository import GLib
+        char = self.switch.find_clip(dev_path)
+        self._clip_dev = dev_path
+        if not char:
+            self.clip.available = False
+            log("this switch has no shared clipboard (needs a switch update)")
+            return
+        try:
+            fd, mtu = self.switch.clip_acquire(char)
+        except GLib.Error as e:
+            self.clip.link_problem = "Clipboard: Bluetooth refused, see the log"
+            log("clipboard: Bluetooth refused the notifications: %s" % e.message)
+            return
+        self._clip_char, self._clip_fd = char, fd
+        self.clip.on_connect(mtu)
+        self._clip_watch = fd_watch(fd, self._clip_readable)
+        log("clipboard: notifications on (MTU %d)" % mtu)
+
+    def _clip_readable(self, fd, cond):
+        from gi.repository import GLib
+        data = b""
+        if cond & GLib.IOCondition.IN:
+            try:
+                data = os.read(fd, 512)
+            except OSError:
+                data = b""
+        if data:
+            self._clip_notified(data)
+            return True
+        self._clip_watch = 0
+        self._clip_drop()
+        return False
+
+    def _clip_drop(self):
+        if self._clip_watch:
+            self.GLib.source_remove(self._clip_watch)
+            self._clip_watch = 0
+        if self._clip_fd is not None:
+            try:
+                os.close(self._clip_fd)
+            except OSError:
+                pass
+        self._clip_fd = self._clip_char = self._clip_dev = None
+        self._clip_queue = []
+        self.clip.on_disconnect()
 
     def _screens_changed(self):
         if self._debounce:
@@ -1078,6 +1415,7 @@ class Helper:
 
     def run(self):
         self.tray.start()
+        self._start_agent()
         self.check()
         self.switch.watch(self._bt_changed)
         self.GLib.timeout_add_seconds(CHECK_S, lambda: self.check() if not self.target else True)
@@ -1112,6 +1450,8 @@ def main(argv):
     if "--version" in argv:
         print(VERSION)
         return 0
+    if "--clipboard-agent" in argv:
+        return run_clip_agent()
     try:
         import gi  # noqa: F401
     except ImportError:

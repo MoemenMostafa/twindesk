@@ -404,7 +404,7 @@ class TrayMenu(unittest.TestCase):
         class Tray:
             shown = []
 
-            def update(self, version, status, side):
+            def update(self, version, status, side, clip_on=True, clip_line=None):
                 self.shown.append((version, status, side))
 
         class Loop:
@@ -416,6 +416,7 @@ class TrayMenu(unittest.TestCase):
         h = object.__new__(th.Helper)
         h.switch, h.desktop, h.tray, h.loop = Recording(), Desk(), Tray(), Loop()
         h.side, h.conf = None, os.path.join(d, "twindesk", "helper.conf")
+        h.clip = th.ClipShare()
         h.target = ("/dev", "Twindesk PC 1", "/dev/char")
         h.last_sent = ["helper dev", "os linux", "speed 0", "screen 1920x1080", "layout us"]
         return h
@@ -537,6 +538,133 @@ class ClipShareTests(unittest.TestCase):
         th.save_side(path, "right")
         self.assertEqual(th.load_conf(path), {"other": "right", "clipboard": "off"})
         self.assertEqual(th.load_side(path), "right")
+
+
+class ClipRuntime(unittest.TestCase):
+    def test_agent_lines_round_trip(self):
+        for t in ("a", "\u0645\u0631\u062d\u0628\u0627 \U0001f44b\nb", "x" * 16384):
+            line = th.agent_line("copy", t)
+            self.assertNotIn("\n", line)
+            self.assertEqual(th.parse_agent_line(line), ("copy", t))
+        self.assertEqual(th.parse_agent_line(th.agent_line("set", "z")), ("set", "z"))
+        self.assertEqual(th.parse_agent_line("secret"), ("secret", None))
+        self.assertEqual(th.parse_agent_line("ready\n"), ("ready", None))
+        self.assertEqual(th.parse_agent_line("copy !!"), (None, None))
+        self.assertEqual(th.parse_agent_line("bogus"), (None, None))
+
+    def test_is_secret(self):
+        self.assertTrue(th.is_secret(["UTF8_STRING", "x-kde-passwordManagerHint"], b"secret"))
+        self.assertFalse(th.is_secret(["UTF8_STRING", "x-kde-passwordManagerHint"], b"no"))
+        self.assertFalse(th.is_secret(["UTF8_STRING"], None))
+
+    def test_agent_dedupe_drops_the_double_event(self):
+        d = th.AgentDedupe()
+        self.assertFalse(d.seen("a"))
+        self.assertTrue(d.seen("a"))
+        self.assertFalse(d.seen("b"))
+        self.assertFalse(d.seen("a"))
+
+    def _helper(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d)
+
+        class Sw:
+            writes = []
+
+            def clip_write(self, path, pkt):
+                self.writes.append((path, pkt))
+
+        class Agent:
+            lines = []
+
+            def send_line(self, line):
+                self.lines.append(line)
+
+        class GLib:
+            timers = []
+
+            @classmethod
+            def timeout_add(cls, ms, fn):
+                cls.timers.append((ms, fn))
+                return len(cls.timers)
+
+            @staticmethod
+            def source_remove(i):
+                pass
+
+        class Tray:
+            shown = []
+
+            def update(self, version, status, side, clip_on=True, clip_line=None):
+                self.shown.append((clip_on, clip_line))
+
+        h = object.__new__(th.Helper)
+        h.switch, h.agent, h.GLib, h.tray = Sw(), Agent(), GLib, Tray()
+        h.desktop = None
+        h.side, h.conf, h.target = None, os.path.join(d, "twindesk", "helper.conf"), None
+        h.clip = th.ClipShare()
+        h.clip.on_connect(64)
+        h._clip_char, h._clip_queue, h._pace = "/dev/clip", [], 0
+        h._update_tray = lambda: h.tray.update("dev", "x", None, h.clip.enabled, h.clip.status())
+        return h
+
+    def test_helper_sends_a_copy_paced_and_sets_a_received_text(self):
+        h = self._helper()
+        text = "y" * 200
+        h._agent_line(th.agent_line("copy", text))
+        want = th.clip_packets(text.encode(), 64, 1)
+        self.assertEqual(h.switch.writes, [])  # nothing until the pacing timer runs
+        self.assertEqual(len(h.GLib.timers), 1)
+        ms, tick = h.GLib.timers[0]
+        self.assertEqual(ms, 15)
+        while tick():
+            pass
+        self.assertEqual([p for _, p in h.switch.writes], want)
+        self.assertEqual(h._pace, 0)
+        for p in th.clip_packets("got it".encode(), 64, 9):
+            h._clip_notified(p)
+        self.assertEqual(h.agent.lines, [th.agent_line("set", "got it")])
+        self.assertEqual(h.tray.shown[-1], (True, "Clipboard: got 6 B from the other PC"))
+
+    def test_a_new_copy_replaces_what_is_still_queued(self):
+        h = self._helper()
+        h._agent_line(th.agent_line("copy", "a" * 300))
+        h._agent_line(th.agent_line("copy", "b"))
+        _, tick = h.GLib.timers[0]
+        while tick():
+            pass
+        self.assertEqual([p for _, p in h.switch.writes], th.clip_packets(b"b", 64, 2))
+        self.assertEqual(len(h.GLib.timers), 1)  # one pacing timer
+
+    def test_child_gone_or_bluetooth_refused_say_so(self):
+        h = self._helper()
+        h.agent = None
+        h._agent_tries = 5  # no restart
+        h._agent_exited()
+        self.assertEqual(h.clip.status(), "Clipboard: not available on this desktop")
+        self.assertEqual(h.tray.shown[-1], (True, "Clipboard: not available on this desktop"))
+        h._agent_line("ready")
+        self.assertEqual(h.clip.status(), "Clipboard: on")
+        s = th.ClipShare()
+        s.link_problem = "Clipboard: Bluetooth refused, see the log"
+        self.assertEqual(s.status(), "Clipboard: Bluetooth refused, see the log")
+        s.on_connect(64)
+        self.assertEqual(s.status(), "Clipboard: on")
+        s.set_enabled(False)
+        s.desktop_problem = "Clipboard: not available on this desktop"
+        self.assertEqual(s.status(), "Clipboard: off")
+
+    def test_clip_menu_toggle_saves_and_stops_sharing(self):
+        h = self._helper()
+        h._menu_action("clip")
+        self.assertFalse(h.clip.enabled)
+        self.assertEqual(th.load_conf(h.conf).get("clipboard"), "off")
+        self.assertEqual(h.tray.shown[-1], (False, "Clipboard: off"))
+        h._agent_line(th.agent_line("copy", "z"))
+        self.assertEqual(h.GLib.timers, [])
+        h._menu_action("clip")
+        self.assertEqual(th.load_conf(h.conf).get("clipboard"), "on")
 
 
 if __name__ == "__main__":
