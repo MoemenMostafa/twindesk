@@ -62,6 +62,7 @@ static void on_frame(const km_frame_t *f) {
         int pc = p[0];
         const uint8_t *d = &p[2];
         uint8_t n = f->len - 2;
+        hogp_clip_type_input(pc, p[1], d, n);  // a key, or a report for the other PC, stops typing
         switch (p[1]) {
         case KM_PC_RID_KBD:
             if (n >= 7) hogp_kbd(pc, d[0], &d[1]);
@@ -91,6 +92,8 @@ static void on_frame(const km_frame_t *f) {
         case 'W': if (f->len >= 2) hogp_setup_window(p[1]); break;
         case 'A': if (f->len >= 2) hogp_pair_window(p[1]); break;
         case 'O': os_detect_resend(); break;
+        case 'T': if (f->len >= 3) hogp_clip_test(p[1], p[2]); break;  // clipboard test text
+        case 'V': if (f->len >= 3) hogp_clip_type(p[1], p[2] & 0x7F, p[2] & 0x80); break;  // Right Ctrl + V
         default: break;
         }
         break;

@@ -9,6 +9,7 @@ import twindesk_helper as th  # noqa: E402
 
 CASES = os.path.join(HERE, "..", "cases.txt")
 UPDATE_CASES = os.path.join(HERE, "..", "update-cases.txt")
+CLIP_CASES = os.path.join(HERE, "..", "clip-cases.txt")
 
 
 class SharedCases(unittest.TestCase):
@@ -19,6 +20,88 @@ class SharedCases(unittest.TestCase):
             with self.subTest(c["name"]):
                 got = th.setup_lines(c["os"], c["rects"], c["side"], c["version"], c["speed"], c["layout"])
                 self.assertEqual(got, c["expected"])
+
+
+class Clip(unittest.TestCase):
+    """The clipboard packets, against the cases the firmware's host tests also read."""
+
+    def test_shared_clip_cases(self):
+        cases = th.read_clip_cases(CLIP_CASES)
+        self.assertGreaterEqual(len(cases), 10)
+        for c in cases:
+            with self.subTest(c["name"]):
+                data = th.clip_normalize(c["text"]).encode("utf-8")
+                got = th.clip_packets(data, c["mtu"], c["id"])
+                exp = c["packets"]
+                if exp is None:
+                    self.assertEqual(got, [])
+                    continue
+                if isinstance(exp, dict):
+                    self.assertEqual(len(got), exp["count"])
+                    self.assertEqual(got[0], exp["first"])
+                    self.assertEqual(got[-1], exp["last"])
+                else:
+                    self.assertEqual(got, exp)
+                rx = th.ClipReceiver()
+                results = [rx.feed(p) for p in got]
+                self.assertEqual(results[-1], data)
+                self.assertTrue(all(r is None for r in results[:-1]))
+
+    @staticmethod
+    def _start(ident, data, crc=None):
+        import struct
+        import zlib
+        return struct.pack("<BBHI", 1, ident, len(data), zlib.crc32(data) if crc is None else crc)
+
+    @staticmethod
+    def _data(ident, off, data):
+        import struct
+        return struct.pack("<BBH", 2, ident, off) + data
+
+    def test_receiver_drops(self):
+        S, D = self._start, self._data
+
+        def fresh(text=b"hello", ident=9):
+            rx = th.ClipReceiver()
+            self.assertIsNone(rx.feed(S(ident, text)))
+            return rx
+
+        self.assertIsNone(fresh().feed(D(9, 1, b"ello")))      # gap
+        self.assertIsNone(fresh().feed(D(8, 0, b"hello")))     # another id
+        self.assertIsNone(fresh().feed(D(9, 0, b"hello!")))    # too many bytes
+        rx = th.ClipReceiver()                                 # CRC off by one
+        import zlib
+        rx.feed(S(9, b"hello", (zlib.crc32(b"hello") + 1) & 0xffffffff))
+        self.assertIsNone(rx.feed(D(9, 0, b"hel")))
+        self.assertIsNone(rx.feed(D(9, 3, b"lo")))
+        self.assertIsNone(th.ClipReceiver().feed(D(9, 0, b"hello")))  # nothing active
+        self.assertIsNone(th.ClipReceiver().feed(S(9, b"")))           # length 0
+        rx = th.ClipReceiver()
+        self.assertIsNone(rx.feed(self._start(9, b"a" * 16385)))      # over 16 KB: ignored
+        self.assertIsNone(rx.feed(D(9, 0, b"a")))
+        rx = fresh()
+        self.assertIsNone(rx.feed(D(9, 0, b"")))                       # header only: dropped
+        self.assertIsNone(rx.feed(D(9, 0, b"hello")))                  # and the text is gone
+        self.assertEqual(fresh().feed(D(9, 0, b"hello")), b"hello")   # a good one
+        for second in (5, 6):                                          # any Start restarts
+            rx = fresh(b"abcdef", 5)
+            self.assertIsNone(rx.feed(D(5, 0, b"abc")))
+            self.assertIsNone(rx.feed(S(second, b"xy")))
+            self.assertEqual(rx.feed(D(second, 0, b"xy")), b"xy")
+
+    def test_test_text(self):
+        import zlib
+        self.assertEqual(zlib.crc32(th.clip_test_text(100)), 0x1e63c6c1)
+        self.assertEqual(len(th.clip_test_text(37)), 35)
+        self.assertEqual(zlib.crc32(th.clip_test_text(16384)), 0x8021e4f6)
+
+    def test_ids(self):
+        self.assertEqual(th.clip_next_id(1), 2)
+        self.assertEqual(th.clip_next_id(255), 1)
+        self.assertEqual(th.clip_next_id(0), 1)
+
+    def test_normalize(self):
+        self.assertEqual(th.clip_normalize("a\r\nb\rc\n"), "a\nb\nc\n")
 
 
 class Pure(unittest.TestCase):
@@ -280,6 +363,20 @@ class TrayMenu(unittest.TestCase):
             f.write("other=up\n")
         self.assertIsNone(th.load_side(path))
 
+    def test_clip_menu_items(self):
+        items = th.menu_items("1.0", "x", None, clip_on=False, clip_line="Clipboard: off")
+        ids = [i for i, _ in items]
+        by_id = dict(items)
+        self.assertEqual(by_id[th.MENU_CLIP], {"label": "Share clipboard", "toggle-type": "checkmark",
+                                               "toggle-state": 0})
+        self.assertEqual(by_id[th.MENU_CLIPLINE], {"label": "Clipboard: off", "enabled": False})
+        quit_sep = ids.index(th.MENU_QUIT) - 1
+        self.assertTrue(ids.index(th.MENU_RIGHT) < ids.index(th.MENU_CLIP) < quit_sep)
+        self.assertTrue(ids.index(th.MENU_RIGHT) < ids.index(th.MENU_CLIPLINE) < quit_sep)
+        self.assertEqual(dict(th.menu_items("1.0", "x", None))[th.MENU_CLIP]["toggle-state"], 1)
+        self.assertEqual(th.menu_action(th.MENU_CLIP), "clip")
+        self.assertIsNone(th.menu_action(th.MENU_CLIPLINE))
+
     def test_tray_icon(self):
         import xml.etree.ElementTree as ET
         root = ET.fromstring(th.TRAY_ICON_SVG)
@@ -307,7 +404,7 @@ class TrayMenu(unittest.TestCase):
         class Tray:
             shown = []
 
-            def update(self, version, status, side):
+            def update(self, version, status, side, clip_on=True, clip_line=None):
                 self.shown.append((version, status, side))
 
         class Loop:
@@ -319,6 +416,7 @@ class TrayMenu(unittest.TestCase):
         h = object.__new__(th.Helper)
         h.switch, h.desktop, h.tray, h.loop = Recording(), Desk(), Tray(), Loop()
         h.side, h.conf = None, os.path.join(d, "twindesk", "helper.conf")
+        h.clip = th.ClipShare()
         h.target = ("/dev", "Twindesk PC 1", "/dev/char")
         h.last_sent = ["helper dev", "os linux", "speed 0", "screen 1920x1080", "layout us"]
         return h
@@ -341,6 +439,308 @@ class TrayMenu(unittest.TestCase):
         h = self._menu_helper()
         h._menu_action("quit")
         self.assertTrue(h.loop.quit_called)
+
+
+class ClipShareTests(unittest.TestCase):
+    def test_copy_sends_packets_and_says_so(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        pk = s.on_copy("hello\r\nworld")
+        self.assertEqual(pk, th.clip_packets(b"hello\nworld", 64, 1))
+        self.assertEqual(s.status(), "Clipboard: shared 11 B to the other PC")
+
+    def test_nothing_sent_when_not_connected_off_empty_or_dupe(self):
+        s = th.ClipShare()
+        self.assertEqual(s.on_copy("a"), [])  # not connected, and not queued
+        s.on_connect(64)
+        self.assertEqual(s.on_copy(""), [])
+        self.assertNotEqual(s.on_copy("a"), [])
+        self.assertEqual(s.on_copy("a"), [])  # same as the last text that crossed
+        s.set_enabled(False)
+        self.assertEqual(s.on_copy("b"), [])
+        self.assertEqual(s.status(), "Clipboard: off")
+
+    def test_status_before_any_text_and_without_the_characteristic(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        self.assertEqual(s.status(), "Clipboard: on")
+        s.available = False
+        self.assertEqual(s.status(), "Clipboard: needs a switch update")
+        self.assertEqual(s.on_copy("a"), [])
+
+    def test_too_big(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        self.assertEqual(s.on_copy("x" * 16385), [])
+        self.assertEqual(s.status(), "Clipboard: last copy too big to share (16 KB)")
+
+    def test_received_text_is_set_once_and_not_sent_back(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        text = "\u0645\u0631\u062d\u0628\u0627 \U0001f44b"
+        got = [s.on_packet(p) for p in th.clip_packets(text.encode(), 64, 7)]
+        self.assertEqual(got[-1], text)
+        self.assertTrue(all(g is None for g in got[:-1]))
+        self.assertEqual(s.status(), "Clipboard: got 15 B from the other PC")
+        self.assertEqual(s.on_copy(text), [])
+
+    def test_own_set_is_not_sent_back(self):  # Linux reports each change twice, its own set too
+        s = th.ClipShare()
+        s.on_connect(64)
+        for p in th.clip_packets(b"B", 64, 3):
+            s.on_packet(p)
+        self.assertEqual(s.on_copy("B"), [])
+        self.assertEqual(s.on_copy("B"), [])
+
+    def test_copy_a_receive_b_copy_a_again_sends_a(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        s.on_copy("A")
+        for p in th.clip_packets(b"B", 64, 3):
+            s.on_packet(p)
+        self.assertNotEqual(s.on_copy("A"), [])
+
+    def test_off_ignores_received_text(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        s.set_enabled(False)
+        self.assertIsNone([s.on_packet(p) for p in th.clip_packets(b"B", 64, 3)][-1])
+
+    def test_reconnect_drops_half_text(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        pk = th.clip_packets(b"x" * 200, 64, 4)
+        for p in pk[:2]:
+            s.on_packet(p)
+        s.on_disconnect()
+        s.on_connect(64)
+        self.assertIsNone([s.on_packet(p) for p in pk[2:]][-1])
+
+    def test_ids_count_up_per_text(self):
+        s = th.ClipShare()
+        s.on_connect(23)
+        self.assertEqual(s.on_copy("a")[0][1], 1)
+        self.assertEqual(s.on_copy("b")[0][1], 2)
+
+    def test_size_text(self):
+        self.assertEqual([th.size_text(n) for n in (512, 1229, 43008)], ["512 B", "1.2 KB", "42 KB"])
+
+    def test_conf_keeps_both_keys(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d)
+        path = os.path.join(d, "twindesk", "helper.conf")
+        self.assertEqual(th.load_conf(path), {})
+        th.save_side(path, "left")
+        conf = th.load_conf(path)
+        conf["clipboard"] = "off"
+        th.save_conf(path, conf)
+        th.save_side(path, "right")
+        self.assertEqual(th.load_conf(path), {"other": "right", "clipboard": "off"})
+        self.assertEqual(th.load_side(path), "right")
+
+
+class ClipRuntime(unittest.TestCase):
+    def test_agent_lines_round_trip(self):
+        for t in ("a", "\u0645\u0631\u062d\u0628\u0627 \U0001f44b\nb", "x" * 16384):
+            line = th.agent_line("copy", t)
+            self.assertNotIn("\n", line)
+            self.assertEqual(th.parse_agent_line(line), ("copy", t))
+        self.assertEqual(th.parse_agent_line(th.agent_line("set", "z")), ("set", "z"))
+        self.assertEqual(th.parse_agent_line("secret"), ("secret", None))
+        self.assertEqual(th.parse_agent_line("ready\n"), ("ready", None))
+        self.assertEqual(th.parse_agent_line("copy !!"), (None, None))
+        self.assertEqual(th.parse_agent_line("bogus"), (None, None))
+
+    def test_is_secret(self):
+        self.assertTrue(th.is_secret(["UTF8_STRING", "x-kde-passwordManagerHint"], b"secret"))
+        self.assertFalse(th.is_secret(["UTF8_STRING", "x-kde-passwordManagerHint"], b"no"))
+        self.assertFalse(th.is_secret(["UTF8_STRING"], None))
+
+    def test_child_reports_every_copy_and_share_drops_the_double_event(self):
+        # the child reports the same text each time; GTK's double report is dropped by ClipShare
+        self.assertEqual(th.agent_copy_line([], None, "a"), th.agent_copy_line([], None, "a"))
+        self.assertEqual(th.agent_copy_line([], None, "a"), th.agent_line("copy", "a"))
+        self.assertEqual(th.agent_copy_line(["x-kde-passwordManagerHint"], b"secret", "pw"), "secret")
+        self.assertIsNone(th.agent_copy_line([], None, ""))
+        s = th.ClipShare()
+        s.on_connect(64)
+        self.assertTrue(s.on_copy("a"))
+        self.assertEqual(s.on_copy("a"), [])  # the second report of the same change
+
+    def test_a_copy_made_while_unshared_is_shared_when_copied_again(self):
+        s = th.ClipShare()
+        self.assertEqual(s.on_copy("x"), [])  # not connected
+        s.on_connect(64)
+        self.assertTrue(s.on_copy("x"))
+        s.set_enabled(False)
+        self.assertEqual(s.on_copy("y"), [])
+        s.set_enabled(True)
+        self.assertTrue(s.on_copy("y"))
+
+    def _helper(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d)
+
+        class Sw:
+            writes = []
+
+            def clip_write(self, path, pkt):
+                self.writes.append((path, pkt))
+
+        class Agent:
+            lines = []
+
+            def send_line(self, line):
+                self.lines.append(line)
+
+        class GLib:
+            timers = []
+
+            class IOCondition:
+                IN, HUP = 1, 16
+
+            class Error(Exception):
+                message = "refused"
+
+            @classmethod
+            def timeout_add(cls, ms, fn):
+                cls.timers.append((ms, fn))
+                return len(cls.timers)
+
+            @staticmethod
+            def source_remove(i):
+                pass
+
+        class Tray:
+            shown = []
+
+            def update(self, version, status, side, clip_on=True, clip_line=None):
+                self.shown.append((clip_on, clip_line))
+
+        h = object.__new__(th.Helper)
+        h.switch, h.agent, h.GLib, h.tray = Sw(), Agent(), GLib, Tray()
+        h.desktop = None
+        h.side, h.conf, h.target = None, os.path.join(d, "twindesk", "helper.conf"), None
+        h.clip = th.ClipShare()
+        h.clip.on_connect(64)
+        h._clip_char, h._clip_queue, h._pace = "/dev/clip", [], 0
+        h._update_tray = lambda: h.tray.update("dev", "x", None, h.clip.enabled, h.clip.status())
+        return h
+
+    def test_helper_sends_a_copy_paced_and_sets_a_received_text(self):
+        h = self._helper()
+        text = "y" * 200
+        h._agent_line(th.agent_line("copy", text))
+        want = th.clip_packets(text.encode(), 64, 1)
+        self.assertEqual(h.switch.writes, [])  # nothing until the pacing timer runs
+        self.assertEqual(len(h.GLib.timers), 1)
+        ms, tick = h.GLib.timers[0]
+        self.assertEqual(ms, 15)
+        while tick():
+            pass
+        self.assertEqual([p for _, p in h.switch.writes], want)
+        self.assertEqual(h._pace, 0)
+        for p in th.clip_packets("got it".encode(), 64, 9):
+            h._clip_notified(p)
+        self.assertEqual(h.agent.lines, [th.agent_line("set", "got it")])
+        self.assertEqual(h.tray.shown[-1], (True, "Clipboard: got 6 B from the other PC"))
+
+    def test_a_new_copy_replaces_what_is_still_queued(self):
+        h = self._helper()
+        h._agent_line(th.agent_line("copy", "a" * 300))
+        h._agent_line(th.agent_line("copy", "b"))
+        _, tick = h.GLib.timers[0]
+        while tick():
+            pass
+        self.assertEqual([p for _, p in h.switch.writes], th.clip_packets(b"b", 64, 2))
+        self.assertEqual(len(h.GLib.timers), 1)  # one pacing timer
+
+    def test_child_gone_or_bluetooth_refused_say_so(self):
+        h = self._helper()
+        h.agent = None
+        h._agent_tries = 5  # no restart
+        h._agent_exited()
+        self.assertEqual(h.clip.status(), "Clipboard: not available on this desktop")
+        self.assertEqual(h.tray.shown[-1], (True, "Clipboard: not available on this desktop"))
+        h._agent_line("ready")
+        self.assertEqual(h.clip.status(), "Clipboard: on")
+        s = th.ClipShare()
+        s.link_problem = "Clipboard: Bluetooth refused, see the log"
+        self.assertEqual(s.status(), "Clipboard: Bluetooth refused, see the log")
+        s.on_connect(64)
+        self.assertEqual(s.status(), "Clipboard: on")
+        s.set_enabled(False)
+        s.desktop_problem = "Clipboard: not available on this desktop"
+        self.assertEqual(s.status(), "Clipboard: off")
+
+    def _clip_bus(self, h, chars):
+        """h's switch finds the clipboard characteristic as chars says, one answer per look."""
+        logs, t = [], [100.0]
+        r, w = os.pipe()
+        self.addCleanup(lambda: [os.close(f) for f in (r, w) if self._open(f)])
+        h.switch.find_clip = lambda dev: chars.pop(0)
+        h.switch.clip_acquire = lambda c: (r, 64)
+        h.switch.find = lambda: h.target
+        h._clip_fd, h._clip_watch, h._clip_dev, h._clip_char = None, 0, None, None
+        h._clip_retry_at, h._clip_missing_logged = 0, None
+        h._now = lambda: t[0]
+        h.last_sent = ["x"]
+        h.lines = lambda: ["x"]
+        h.target = ("/dev/sw", "Twindesk", "/dev/setup")
+        old_log, old_watch = th.log, th.fd_watch
+        th.log, th.fd_watch = logs.append, lambda fd, cb: 7
+        self.addCleanup(setattr, th, "log", old_log)
+        self.addCleanup(setattr, th, "fd_watch", old_watch)
+        return logs, t, r, w
+
+    @staticmethod
+    def _open(fd):
+        try:
+            os.fstat(fd)
+            return True
+        except OSError:
+            return False
+
+    def test_clip_is_looked_for_again_while_the_switch_stays_connected(self):
+        h = self._helper()
+        logs, t, r, w = self._clip_bus(h, [None, None, "/dev/clip"])
+        h.check()  # first connect after an update: BlueZ still has the old table
+        self.assertFalse(h.clip.available)
+        t[0] += 5
+        h.every_check()  # still missing: logged once only
+        self.assertEqual(sum("no shared clipboard" in m for m in logs), 1)
+        t[0] += 5
+        h.every_check()  # the Service Changed added it
+        self.assertEqual(h._clip_fd, r)
+        self.assertTrue(h.clip.available and h.clip.connected)
+
+    def test_clip_notifications_come_back_after_a_hangup(self):
+        h = self._helper()
+        logs, t, r, w = self._clip_bus(h, ["/dev/clip", "/dev/clip"])
+        h.check()
+        self.assertEqual(h._clip_fd, r)
+        h._clip_readable(r, h.GLib.IOCondition.HUP)  # BlueZ dropped the notify, the link stays
+        self.assertIsNone(h._clip_fd)
+        r2, w2 = os.pipe()
+        self.addCleanup(lambda: [os.close(f) for f in (r2, w2) if self._open(f)])
+        h.switch.clip_acquire = lambda c: (r2, 64)
+        t[0] += 5
+        h.every_check()
+        self.assertEqual(h._clip_fd, r2)
+        self.assertTrue(h.clip.connected)
+
+    def test_clip_menu_toggle_saves_and_stops_sharing(self):
+        h = self._helper()
+        h._menu_action("clip")
+        self.assertFalse(h.clip.enabled)
+        self.assertEqual(th.load_conf(h.conf).get("clipboard"), "off")
+        self.assertEqual(h.tray.shown[-1], (False, "Clipboard: off"))
+        h._agent_line(th.agent_line("copy", "z"))
+        self.assertEqual(h.GLib.timers, [])
+        h._menu_action("clip")
+        self.assertEqual(th.load_conf(h.conf).get("clipboard"), "on")
 
 
 if __name__ == "__main__":

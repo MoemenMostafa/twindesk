@@ -174,3 +174,16 @@ void hogp_setup_window(int secs) { cmd('W', secs < 0 ? 0 : secs > 255 ? 255 : se
 void hogp_pair_window(int secs) { cmd('A', secs < 0 ? 0 : secs > 255 ? 255 : secs); }
 bool hogp_sec_req(const uint8_t *bda) { (void)bda; return true; }  // the PCs pair with the C3, not here
 void hogp_resend_os(void) { cmd('O', -1); }
+static void cmd2(char c, uint8_t a, uint8_t b) {
+    uint8_t p[3] = {(uint8_t)c, a, b};
+    send(KM_T_PC_CMD, p, 3);
+}
+// The C3 types its latest shared text into PC pc (Right Ctrl + V): layout, and 0x80 for a Mac.
+void hogp_clip_type(int pc, uint8_t layout, bool mac) {
+    cmd2('V', (uint8_t)pc, (uint8_t)((layout & 0x7F) | (mac ? 0x80 : 0)));
+}
+void hogp_clip_type_input(int pc, uint8_t rid, const uint8_t *d, uint8_t n) { (void)pc; (void)rid; (void)d; (void)n; }
+// The C3 makes up a clipboard text of kb KB (0 = 100 bytes) as if PC `pc` had copied it (bench aid).
+void hogp_clip_test(int pc, int kb) {
+    cmd2('T', (uint8_t)(pc < 0 ? 0 : pc > 1 ? 1 : pc), (uint8_t)(kb < 0 ? 0 : kb > 16 ? 16 : kb));
+}

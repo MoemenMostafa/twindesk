@@ -27,6 +27,12 @@ void hogp_forget_all(void);
 void hogp_list_bonds(void);        // numbered list of bonded PCs
 void hogp_forget(int idx);         // forget one PC from that list
 void hogp_setup_window(int secs);
+void hogp_clip_test(int pc, int kb);  // bench: a made-up clipboard text of kb KB (0 = 100 B) as if PC pc copied it (C3 only)
+// Right Ctrl + V: type the latest shared text into PC pc, by its layout (KEYMAP_US / KEYMAP_DE) and
+// kind (Mac or not). C3 only; the single-chip build logs that it has no shared text.
+void hogp_clip_type(int pc, uint8_t layout, bool mac);
+// Two-chip, on the C3: every report the ESP32 sends for a PC passes here first (a key stops typing).
+void hogp_clip_type_input(int pc, uint8_t rid, const uint8_t *d, uint8_t n);
 void hogp_pair_window(int secs);   // a new PC may pair on a PC slot that had a PC, for secs (0 = close)
 bool hogp_sec_req(const uint8_t *bda);  // a PC asks to pair (ESP_GAP_BLE_SEC_REQ_EVT): answers it, true = accepted
 void hogp_resend_os(void);  // two chips: the C3 tells each PC's detected OS again ("os <name> auto")  // show the "Twindesk setup" device for the setup page; 0 = hide

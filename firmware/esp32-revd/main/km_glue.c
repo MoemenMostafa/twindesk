@@ -633,6 +633,12 @@ static void out_action(km_action_t a) {
         break;
     case KM_ACT_FORGET: bt_hid_request_forget(); break;
     case KM_ACT_SETUP: km_glue_open_setup(); break;
+    case KM_ACT_TYPE_CLIP: {  // the C3 holds the text and types it on that PC's link
+        uint8_t pc = km_core_active();
+        ESP_LOGI(TAG, "PC %d: typing the shared text", pc + 1);
+        hogp_clip_type(pc, s_cfg.layout[pc], is_mac(s_cfg.curve[pc].kind));
+        break;
+    }
     case KM_ACT_SETUP_DE: {  // a German keyboard on this PC: saved, then typed with it
         uint8_t pc = km_core_active();
         if (s_cfg.layout[pc] != KEYMAP_DE) {

@@ -242,6 +242,9 @@ static void help(void) {
            "  D<ms>   relative pointer smoothing on the C3 (20 = default, 0 = off; until it restarts)\n"
            "  E<ms> <px>  the shared edge: cursor rests <ms> there, then a push of <px> crosses (until restart)\n",
            s_active + 1, devices_count());
+#if CONFIG_KM_PCS_VIA_C3
+    printf("  T<n> <kb>  test: a made-up clipboard text of <kb> KB as if copied on PC n (0 = 100 bytes)\n");
+#endif
 }
 
 static void console_task(void *arg) {
@@ -281,6 +284,16 @@ static void console_task(void *arg) {
                 l[n++] = (char)ch;
             l[n] = 0;
             km_glue_cmd(l);
+            break;
+        }
+        case 'T': {  // T<n> <kb>: clipboard test text as if copied on PC n (two chips; see hogp_clip_test)
+            char l[16] = {'T'};
+            int n = 1, pc = 0, kb = 0;
+            uint8_t ch;
+            while (n < (int)sizeof(l) - 1 && uart_read_bytes(UART_NUM_0, &ch, 1, pdMS_TO_TICKS(400)) == 1 && ch != '\n' && ch != '\r')
+                l[n++] = (char)ch;
+            l[n] = 0;
+            if (sscanf(l + 1, "%d %d", &pc, &kb) == 2) hogp_clip_test(pc - 1, kb);
             break;
         }
         case 'X': {  // X<n>: forget keyboard/mouse slot n
