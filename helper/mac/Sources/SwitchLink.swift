@@ -3,7 +3,7 @@
 // It asks the switch nothing that needs an answer: no reads, writes without response. The switch may
 // drop an answer while its link is full of mouse reports, and macOS then ends the whole link 30 s
 // later (Bluetooth's ATT timeout), keyboard and mouse included.
-// One exception, once per connection: switching on the clipboard notifications (a descriptor write
+// One exception, once per connection (and again if the switch changes its table): switching on the clipboard notifications (a descriptor write
 // the switch answers). Benched on the C3 with 20 on/off rounds while moving hard: no link dropped.
 import CoreBluetooth
 import Foundation
@@ -264,7 +264,7 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
                 return
             }
             clipChar = c
-            peripheral.setNotifyValue(true, for: c)  // once per connection
+            peripheral.setNotifyValue(true, for: c)  // once per discovery (a connection, or a table change)
             let mtu = peripheral.maximumWriteValueLength(for: .withoutResponse) + 3
             twindeskLog("clipboard: found (MTU \(mtu))")
             onClipAvailable?(true, mtu)
@@ -280,6 +280,19 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
         twindeskLog("connected to the switch as \(pc)")
         state = .connected(pc: pc)
         flush()
+    }
+
+    /// The switch changed its GATT table (its Service Changed, as on the first connection after an
+    /// update: macOS had the old table cached). Every characteristic may be stale: find both again.
+    func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
+        guard isOurs(peripheral) else { return }
+        twindeskLog("the switch changed its services: looking again")
+        setupChar = nil
+        clipChar = nil
+        clipQueue = []
+        clipTimer?.invalidate()
+        clipTimer = nil
+        peripheral.discoverServices([SwitchLink.serviceUUID, SwitchLink.clipServiceUUID])
     }
 
     func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
