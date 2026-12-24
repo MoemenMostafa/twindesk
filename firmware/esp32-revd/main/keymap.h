@@ -15,6 +15,10 @@
 // false: a character it can't type. An unknown layout types as US.
 bool keymap(uint8_t layout, bool mac, char c, uint8_t *mods, uint8_t *code);
 
+// A dead key on that layout (German ^ and `, ~ on a German Mac): a Space after it types the
+// character itself. Only meaningful for a character keymap() can type.
+bool keymap_dead(uint8_t layout, bool mac, char c);
+
 // Alt <-> GUI (Win/Cmd), left and right, in the modifier byte and in the key list (0xE2/0xE3 left
 // Alt/GUI, 0xE6/0xE7 right): a PC keyboard's key next to the space bar then works as Cmd on a Mac.
 void keymap_swap_alt_gui(uint8_t *mods, uint8_t keys[6]);

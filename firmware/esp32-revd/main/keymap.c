@@ -19,6 +19,19 @@ static bool us(char c, uint8_t *mods, uint8_t *code) {
     case ':': *mods = KEYMAP_SHIFT; *code = 0x33; return true;
     case ',': *code = 0x36; return true;
     case '|': *mods = KEYMAP_SHIFT; *code = 0x31; return true;
+    case '\\': *code = 0x31; return true;
+    case '\'': *code = 0x34; return true;
+    case '"': *mods = KEYMAP_SHIFT; *code = 0x34; return true;
+    case '+': *mods = KEYMAP_SHIFT; *code = 0x2E; return true;
+    case ';': *code = 0x33; return true;
+    case '<': *mods = KEYMAP_SHIFT; *code = 0x36; return true;
+    case '>': *mods = KEYMAP_SHIFT; *code = 0x37; return true;
+    case '[': *code = 0x2F; return true;
+    case ']': *code = 0x30; return true;
+    case '{': *mods = KEYMAP_SHIFT; *code = 0x2F; return true;
+    case '}': *mods = KEYMAP_SHIFT; *code = 0x30; return true;
+    case '`': *code = 0x35; return true;
+    case '~': *mods = KEYMAP_SHIFT; *code = 0x35; return true;
     }
     return false;
 }
@@ -47,6 +60,33 @@ static bool de(bool mac, char c, uint8_t *mods, uint8_t *code) {
         if (mac) { *mods = KEYMAP_OPT; *code = 0x24; }  // Option + 7
         else { *mods = KEYMAP_ALTGR; *code = 0x64; }   // AltGr + the key left of Y
         return true;
+    case '#': *code = 0x32; return true;                     // the key left of Enter
+    case '\'': *mods = KEYMAP_SHIFT; *code = 0x32; return true;
+    case '+': *code = 0x30; return true;                     // the key right of the U-umlaut
+    case '*': *mods = KEYMAP_SHIFT; *code = 0x30; return true;
+    case '`': *mods = KEYMAP_SHIFT; *code = 0x2E; return true;  // dead: Shift + the accent key
+    }
+    // AltGr on a PC, Option on a Mac: (character, PC key, Mac key)
+    static const struct { char c; uint8_t pc, mac, mac_mods; } ALT[] = {
+        {'@', 0x14, 0x0F, KEYMAP_OPT},                 // PC AltGr+Q, Mac Option+L
+        {'[', 0x25, 0x22, KEYMAP_OPT},                 // 8 / 5
+        {']', 0x26, 0x23, KEYMAP_OPT},                 // 9 / 6
+        {'{', 0x24, 0x25, KEYMAP_OPT},                 // 7 / 8
+        {'}', 0x27, 0x26, KEYMAP_OPT},                 // 0 / 9
+        {'\\', 0x2D, 0x24, KEYMAP_SHIFT | KEYMAP_OPT},  // sharp s / Shift+Option+7
+        {'~', 0x30, 0x11, KEYMAP_OPT},                 // + / Option+N (dead on a Mac)
+    };
+    for (unsigned i = 0; i < sizeof(ALT) / sizeof(ALT[0]); i++)
+        if (c == ALT[i].c) {
+            *mods = mac ? ALT[i].mac_mods : KEYMAP_ALTGR;
+            *code = mac ? ALT[i].mac : ALT[i].pc;
+            return true;
+        }
+    // < > ^ on a PC. An ISO Mac reads these two keys by its keyboard-type setting: not typed there.
+    if (!mac) {
+        if (c == '<') { *code = 0x64; return true; }
+        if (c == '>') { *mods = KEYMAP_SHIFT; *code = 0x64; return true; }
+        if (c == '^') { *code = 0x35; return true; }  // dead
     }
     return false;
 }
@@ -55,6 +95,11 @@ bool keymap(uint8_t layout, bool mac, char c, uint8_t *mods, uint8_t *code) {
     *mods = 0;
     if (layout == KEYMAP_DE) return de(mac, c, mods, code);
     return us(c, mods, code);
+}
+
+bool keymap_dead(uint8_t layout, bool mac, char c) {
+    if (layout != KEYMAP_DE) return false;
+    return c == '^' || c == '`' || (mac && c == '~');
 }
 
 void keymap_swap_alt_gui(uint8_t *mods, uint8_t keys[6]) {

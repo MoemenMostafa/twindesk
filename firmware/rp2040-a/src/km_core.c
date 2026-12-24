@@ -12,6 +12,7 @@
 #define KEY_F12     0x45u
 #define KEY_SCRLOCK 0x47u
 #define KEY_S 0x16u
+#define KEY_V 0x19u
 
 const km_layout_t KM_LAYOUT_DEFAULT = {
     .w = {2560, 1920},
@@ -270,6 +271,7 @@ static void hotkeys(uint8_t old_mods, const uint8_t old_keys[6], uint8_t mods, c
         else if (k == KEY_P) a = KM_ACT_PAIR;
         else if (k == KEY_F12) a = KM_ACT_FORGET;
         else if (k == KEY_S) a = (mods & MOD_SHIFTS) ? KM_ACT_SETUP_DE : KM_ACT_SETUP;
+        else if (k == KEY_V) a = KM_ACT_TYPE_CLIP;
         else continue;
         for (int c = 0; c < 6; c++) if (!s.combo_keys[c]) { s.combo_keys[c] = k; break; }
         if (a && s.out.on_action) s.out.on_action(a);

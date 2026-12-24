@@ -23,6 +23,17 @@
 #include "nvs.h"
 #include "freertos/task.h"
 
+// Shared clipboard: two-chip (C3) build only, set by firmware/c3-revd/main/CMakeLists.txt. The
+// single-chip ESP32 build compiles this file without it.
+#ifndef HOGP_CLIP
+#define HOGP_CLIP 0
+#endif
+#if HOGP_CLIP
+#include "clip_hub.h"
+#include "clip_type.h"
+#include "esp_system.h"
+#endif
+
 static const char *TAG = "hogp";
 
 #define DEVICE_NAME "Twindesk"
@@ -97,6 +108,9 @@ static const uint8_t P_RN = ESP_GATT_CHAR_PROP_BIT_READ | ESP_GATT_CHAR_PROP_BIT
 static const uint8_t P_WNR = ESP_GATT_CHAR_PROP_BIT_WRITE_NR;
 static const uint8_t P_RWNR = ESP_GATT_CHAR_PROP_BIT_READ | ESP_GATT_CHAR_PROP_BIT_WRITE_NR;
 static const uint8_t P_RWW = ESP_GATT_CHAR_PROP_BIT_READ | ESP_GATT_CHAR_PROP_BIT_WRITE | ESP_GATT_CHAR_PROP_BIT_WRITE_NR;
+#if HOGP_CLIP
+static const uint8_t P_WNR_N = ESP_GATT_CHAR_PROP_BIT_WRITE_NR | ESP_GATT_CHAR_PROP_BIT_NOTIFY;
+#endif
 
 static const uint8_t hid_info[4] = {0x11, 0x01, 0x00, 0x02};  // bcdHID 1.11, country 0, normally connectable
 static uint8_t cp_val, pm_val = 1;                              // protocol mode: report
@@ -186,7 +200,35 @@ static const esp_gatts_attr_db_t setup_db[S_NB] = {
                sizeof(setup_val), 0, setup_val}},
 };
 
+#if HOGP_CLIP
+/* Shared clipboard (two chips only): its own service ...04 with one characteristic ...03, write
+   without response + notify, both only on an encrypted link. Packets: clip_xfer.h; which PC gets
+   which text: clip_hub.h. The text is never logged.
+   Created last, so no handle PCs have saved moves. Its own service, not an extra characteristic at
+   the end of the setup service: the last service always reports its range as ending at 0xffff, so a
+   PC that saved the table before (BlueZ, seen) re-reads the services after Service Changed, finds
+   the setup service "unchanged" and never looks inside it. Never grow the last service: add one. */
+static const uint8_t UUID_CLIP_SVC[16] = {0x04, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
+static const uint8_t UUID_CLIP_CHR[16] = {0x03, 0x5e, 0x7a, 0x5e, 0x1e, 0x0b, 0x6d, 0x9b, 0x3a, 0x4c, 0x1e, 0x5f, 0xa0, 0xb0, 0xd4, 0xe7};
+static uint8_t clip_val[61];
+static uint8_t clip_ccc[2];
+enum { C_SVC, C_VAL_C, C_VAL, C_CCC, C_NB };
+static const esp_gatts_attr_db_t clip_db[C_NB] = {
+    [C_SVC] = {{ESP_GATT_AUTO_RSP}, {ESP_UUID_LEN_16, (uint8_t *)&UUID_PRI, ESP_GATT_PERM_READ, 16, 16, (uint8_t *)UUID_CLIP_SVC}},
+    [C_VAL_C] = CHR(P_WNR_N),
+    [C_VAL] = {{ESP_GATT_RSP_BY_APP}, {ESP_UUID_LEN_128, (uint8_t *)UUID_CLIP_CHR, ESP_GATT_PERM_WRITE_ENCRYPTED,
+               sizeof(clip_val), 0, clip_val}},
+    [C_CCC] = CCC(clip_ccc),
+};
+static uint16_t clip_h[C_NB];
+#endif
+
 static uint16_t hid_h[H_NB], abs_h[A_NB], set_h[S_NB];
+#if HOGP_CLIP
+#define IS_CLIP_CCC(h) ((h) == clip_h[C_CCC] && clip_h[C_CCC])
+#else
+#define IS_CLIP_CCC(h) false
+#endif
 static hogp_setup_cb_t s_setup_cb;
 static esp_gatt_if_t s_if = ESP_GATT_IF_NONE;
 static int s_svc_started;  // BAS and DIS services started so far
@@ -198,6 +240,11 @@ typedef struct {
     uint16_t conn_id;
     esp_bd_addr_t bda;
     uint16_t interval;  // units of 1.25 ms
+    uint16_t mtu;       // ATT MTU of this link (23 until the PC raises it)
+#if HOGP_CLIP
+    int64_t input_us;   // last key, click or move report queued on this link (clipboard packets wait)
+    int64_t tell_at;    // esp_timer time to send this PC the Service Changed indication (0 = none)
+#endif
     uint32_t sent, failed, merged, congestions;
     bool asked_timeout;     // asked this PC once for a longer supervision timeout
     bool asked_enc;         // still not encrypted 2 s after connecting: we asked for it (host_check)
@@ -245,6 +292,12 @@ typedef struct {
 static volatile int s_smooth_ms = 20;  // bridges most late mouse reports; 12 left Mac bursts (D0 = off)
 
 static host_t s_host[HOGP_HOSTS];
+#if HOGP_CLIP
+static clip_hub_t s_clip;  // under s_lock
+static SemaphoreHandle_t s_type_lock;  // Right Ctrl + V (see type_task)
+static clip_type_t s_type;             // under s_type_lock
+static volatile bool s_typing;
+#endif
 
 // Hook for the chip that owns the PC links: a PC's link is now encrypted (bda: its connection address).
 __attribute__((weak)) void hogp_host_secured(int host, const uint8_t *bda) { (void)host; (void)bda; }
@@ -366,11 +419,27 @@ static int64_t s_pair_until;  // esp_timer time the window closes; 0 = closed
 static bool s_pick_fresh;     // pick_slot_locked: the slot it picked had no PC
 #endif
 
+#if HOGP_CLIP
+/* The attribute table grew (the clipboard characteristic). A PC paired before that keeps its saved
+   copy of the table and never sees the new characteristic, until it is told the table changed. So
+   each PC slot remembers the table version its PC was last told about; a PC that reconnects on an
+   older one gets one Service Changed indication (whole range), 3 s after its link is encrypted (sent
+   at once, BlueZ ignored it: its client was still setting up). Bump DB_VER whenever the table
+   changes again. Needs CONFIG_BT_GATTS_SEND_SERVICE_CHANGE_MANUAL. NVS key "dbver". */
+#define DB_VER 3  // the clipboard in its own service (1 and 2: bench builds only)
+#define DB_TELL_US 3000000
+static uint8_t s_dbv[HOGP_HOSTS];  // per slot: DB_VER its PC knows (0 = from before the clipboard)
+#endif
+
 static void owners_load(void) {
     nvs_handle_t h;
     size_t n = sizeof(s_owner);
     if (nvs_open("hogp", NVS_READONLY, &h) == ESP_OK) {
         nvs_get_blob(h, "owners", s_owner, &n);
+#if HOGP_CLIP
+        n = sizeof(s_dbv);
+        nvs_get_blob(h, "dbver", s_dbv, &n);
+#endif
         nvs_close(h);
     }
 }
@@ -475,6 +544,18 @@ static void bond_reload(int host, const uint8_t *bda) {
 }
 
 // The link on slot i is encrypted: a bonded PC, or one that just paired. The slot is that PC's now.
+#if HOGP_CLIP
+static void db_mark(int i) {
+    s_dbv[i] = DB_VER;
+    nvs_handle_t h;
+    if (nvs_open("hogp", NVS_READWRITE, &h) == ESP_OK) {
+        nvs_set_blob(h, "dbver", s_dbv, sizeof(s_dbv));
+        nvs_commit(h);
+        nvs_close(h);
+    }
+}
+#endif
+
 static void owner_secured(int i) {
     if (i < 0 || i >= HOGP_HOSTS) return;
     xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -483,7 +564,15 @@ static void owner_secured(int i) {
         memcpy(s_owner[i], s_host[i].bda, 6);
         owners_save();
     }
+#if HOGP_CLIP
+    // a new owner found the table as it is now; an old one may still hold the table from before
+    bool old = s_host[i].used && s_dbv[i] != DB_VER;
+    if (old && !changed && !s_host[i].tell_at) s_host[i].tell_at = esp_timer_get_time() + DB_TELL_US;  // db_tell
+#endif
     xSemaphoreGive(s_lock);
+#if HOGP_CLIP
+    if (old && changed) db_mark(i);
+#endif
 }
 
 static bool pair_window_open(void) { return s_pair_until && esp_timer_get_time() < s_pair_until; }
@@ -697,7 +786,7 @@ void hogp_gap_event(esp_gap_ble_cb_event_t e, esp_ble_gap_cb_param_t *p) {
 static void host_connected(int i, uint16_t conn_id, uint16_t interval, const uint8_t *bda) {
     char a[18];
     xSemaphoreTake(s_lock, portMAX_DELAY);
-    s_host[i] = (host_t){.used = true, .conn_id = conn_id, .interval = interval, .conn_us = esp_timer_get_time()};
+    s_host[i] = (host_t){.used = true, .conn_id = conn_id, .interval = interval, .mtu = 23, .conn_us = esp_timer_get_time()};
     memcpy(s_host[i].bda, bda, 6);
 #if HOGP_AB
     s_host[i].fresh = addr_zero(s_owner[i]);  // the owner is written once the link is encrypted (owner_secured)
@@ -829,6 +918,9 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         if (uuid == UUID_HID && p->add_attr_tab.svc_inst_id == 0) memcpy(hid_h, p->add_attr_tab.handles, sizeof(hid_h));
         if (uuid == UUID_HID && p->add_attr_tab.svc_inst_id == 3) memcpy(abs_h, p->add_attr_tab.handles, sizeof(abs_h));
         if (p->add_attr_tab.svc_inst_id == 4) memcpy(set_h, p->add_attr_tab.handles, sizeof(set_h));
+#if HOGP_CLIP
+        if (p->add_attr_tab.svc_inst_id == 5) memcpy(clip_h, p->add_attr_tab.handles, sizeof(clip_h));
+#endif
         esp_ble_gatts_start_service(p->add_attr_tab.handles[0]);
         break;
     }
@@ -845,6 +937,11 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         } else if (s_svc_started == 1) {
             s_svc_started++;
             esp_ble_gatts_create_attr_tab(setup_db, gif, S_NB, 4);  // after the others: their handles don't move
+#if HOGP_CLIP
+        } else if (s_svc_started == 2) {
+            s_svc_started++;
+            esp_ble_gatts_create_attr_tab(clip_db, gif, C_NB, 5);  // last of all (see clip_db)
+#endif
         } else {
             ESP_LOGI(TAG, "services ready");
         }
@@ -908,6 +1005,9 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
         if (i >= 0) {
             s_host[i].used = false;
             memcpy(gone, s_host[i].bda, 6);
+#if HOGP_CLIP
+            clip_hub_disconnect(&s_clip, i);
+#endif
         }
         xSemaphoreGive(s_lock);
         if (i < 0) break;  // a keyboard/mouse link, not a PC
@@ -953,9 +1053,32 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
 #endif
             ESP_LOGI(TAG, "host %d: setup \"%s\"", pc, line);
             if (pc >= 0 && s_setup_cb) s_setup_cb(pc, line);
+#if HOGP_CLIP
+        } else if (h == clip_h[C_VAL] && clip_h[C_VAL]) {
+            if (p->write.need_rsp) {
+                // write without response only: a Write Request left unanswered would stall the PC's
+                // ATT and drop its whole link 30 s later. Refuse it so a wrong helper shows at once.
+                esp_ble_gatts_send_response(gif, p->write.conn_id, p->write.trans_id, ESP_GATT_WRITE_NOT_PERMIT, NULL);
+                break;
+            }
+            if (i < 0) break;
+            xSemaphoreTake(s_lock, portMAX_DELAY);
+            clip_rx_res_t r = CLIP_RX_IGNORED;
+            uint8_t id = 0;
+            uint16_t len = 0;
+            if (s_host[i].enc) {  // a PC's own encrypted link only (not the setup device)
+                r = clip_hub_write(&s_clip, i, p->write.value, p->write.len, esp_timer_get_time());
+                id = s_clip.s[i].rx.id;
+                len = s_clip.s[i].rx.len;
+            }
+            xSemaphoreGive(s_lock);
+            if (r == CLIP_RX_DONE) ESP_LOGI(TAG, "clip from PC %d: id %u, %u bytes", i + 1, id, len);
+            else if (r == CLIP_RX_DROP) ESP_LOGW(TAG, "clip from PC %d: dropped", i + 1);
+#endif
         } else if (h == hid_h[H_LED] && p->write.len >= 1) {
             if (s_leds_cb) s_leds_cb(i, p->write.value[0] & 0x07);
-        } else if (h == hid_h[H_KBD_CCC] || h == abs_h[A_CCC] || h == hid_h[H_REL_CCC] || h == hid_h[H_CON_CCC]) {
+        } else if (h == hid_h[H_KBD_CCC] || h == abs_h[A_CCC] || h == hid_h[H_REL_CCC] || h == hid_h[H_CON_CCC] ||
+                   IS_CLIP_CCC(h)) {
             // These need an encrypted link (ENC_RW), so the write itself proves it. Bluedroid sometimes
             // skips AUTH_CMPL when a bonded PC reconnects (seen after a reflash): without this the PC
             // stayed "not encrypted" and got nothing.
@@ -968,14 +1091,33 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
             }
             ESP_LOGI(TAG, "host %d: notifications %s on handle %d", i,
                      p->write.len && (p->write.value[0] & 1) ? "on" : "off", h);
+#if HOGP_CLIP
+            if (IS_CLIP_CCC(h) && i >= 0) {
+                bool on = p->write.len && (p->write.value[0] & 1);
+                xSemaphoreTake(s_lock, portMAX_DELAY);
+                clip_hub_subscribe(&s_clip, i, on, esp_timer_get_time());
+                xSemaphoreGive(s_lock);
+                ESP_LOGI(TAG, "host %d: clipboard notifications %s", i, on ? "on" : "off");
+            }
+#endif
         } else if (i >= 0) {
             ESP_LOGI(TAG, "host %d: write to handle %d, %d bytes", i, h, p->write.len);
         }
         break;
     }
-    case ESP_GATTS_MTU_EVT:
-        ESP_LOGI(TAG, "conn %d: MTU %d", p->mtu.conn_id, p->mtu.mtu);
+#if HOGP_CLIP
+    case ESP_GATTS_SEND_SERVICE_CHANGE_EVT:
+        ESP_LOGI(TAG, "service changed indication: status 0x%x", p->service_change.status);
         break;
+#endif
+    case ESP_GATTS_MTU_EVT: {
+        ESP_LOGI(TAG, "conn %d: MTU %d", p->mtu.conn_id, p->mtu.mtu);
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        int i = slot_by_conn(p->mtu.conn_id);
+        if (i >= 0) s_host[i].mtu = p->mtu.mtu;
+        xSemaphoreGive(s_lock);
+        break;
+    }
     case ESP_GATTS_CONGEST_EVT:
     {
         xSemaphoreTake(s_lock, portMAX_DELAY);
@@ -1014,6 +1156,9 @@ static bool notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t le
     if (s_host[host].used && s_host[host].conn_id == h.conn_id) {
         if (err == ESP_OK) s_host[host].sent++;
         else s_host[host].failed++;
+#if HOGP_CLIP
+        if (err == ESP_OK && handle != clip_h[C_VAL]) s_host[host].input_us = esp_timer_get_time();
+#endif
     }
     xSemaphoreGive(s_lock);
     return err == ESP_OK;
@@ -1306,6 +1451,49 @@ static void slow_check(int i) {
              (unsigned long)(sent + failed), (unsigned long)starved, (unsigned long)held);
 }
 
+#if HOGP_CLIP
+/* The next clipboard packet for PC i, only when its link has nothing else to send: not congested,
+   send queue empty, no absolute position, entry push or smoothed relative move waiting, and no key,
+   click or move report for CLIP_HOLD_US (so the next one never finds a clipboard packet ahead of it
+   in the queue). Keys, clicks and moves always go first. A refused packet goes out again next time. */
+#define CLIP_HOLD_US 50000
+// The Service Changed indication owner_secured planned for PC i, once its time has come.
+static void db_tell(int i) {
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool due = s_host[i].tell_at && esp_timer_get_time() >= s_host[i].tell_at && s_host[i].used && s_host[i].enc;
+    if (due || !s_host[i].used) s_host[i].tell_at = 0;
+    esp_bd_addr_t bda;
+    memcpy(bda, s_host[i].bda, 6);
+    xSemaphoreGive(s_lock);
+    if (!due) return;
+    esp_err_t e = s_if == ESP_GATT_IF_NONE ? ESP_FAIL : esp_ble_gatts_send_service_change_indication(s_if, bda);
+    ESP_LOGI(TAG, "host %d: told the PC its saved attribute table is out of date (%s)", i, esp_err_to_name(e));
+    if (e == ESP_OK) db_mark(i);
+}
+
+static void clip_pump(int i) {
+    uint8_t buf[64];
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    host_t *h = &s_host[i];
+    // a text due first: the link's room is only looked at then (queue_free feeds the pointer pacing)
+    bool idle = s_clip.s[i].tx.active && h->used && h->enc && !h->congested &&
+                esp_timer_get_time() - h->input_us > CLIP_HOLD_US && !h->abs_pending && h->push_left == 0 &&
+                !(s_smooth_ms > 0 && h->rel_mode && (h->rel_x != h->rel_sent_x || h->rel_y != h->rel_sent_y)) &&
+                queue_empty(h);
+    uint16_t max = h->mtu > 3 ? (uint16_t)(h->mtu - 3) : 20;
+    if (max > sizeof(clip_val)) max = sizeof(clip_val);
+    uint16_t n = idle ? clip_hub_peek(&s_clip, i, buf, max) : 0;
+    xSemaphoreGive(s_lock);
+    if (!n || !notify_h(i, clip_h[C_VAL], buf, n)) return;
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool done = clip_hub_sent(&s_clip, i, max, buf, n);
+    uint8_t id = s_clip.s[i].tx.id;
+    uint16_t len = s_clip.len;
+    xSemaphoreGive(s_lock);
+    if (done) ESP_LOGI(TAG, "clip to PC %d: id %u, %u bytes", i + 1, id, len);
+}
+#endif
+
 static void abs_task(void *arg) {
     int kick = 0;
     for (;;) {
@@ -1333,6 +1521,10 @@ static void abs_task(void *arg) {
             xSemaphoreGive(s_lock);
             if (send) notify_h(i, abs_h[A_IN], r, sizeof(r));
             push_drain(i);
+#if HOGP_CLIP
+            db_tell(i);
+            clip_pump(i);
+#endif
         }
     }
 }
@@ -1453,6 +1645,27 @@ void hogp_status(void) {
     int64_t left = s_pair_until - esp_timer_get_time();
     printf("  new PCs: %s\n", pair_window_open() ? "may pair on any PC slot that isn't connected" : "only on a PC slot that never had a PC (Right Ctrl + P opens the others for 2 min)");
     if (pair_window_open()) printf("    pairing window: %lld s left\n", (long long)(left / 1000000));
+#if HOGP_CLIP
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    uint32_t gen = s_clip.gen;
+    int from = s_clip.from;
+    uint16_t clen = s_clip.len;
+    int64_t age = esp_timer_get_time() - s_clip.at_us;
+    const char *st[HOGP_HOSTS];
+    for (int i = 0; i < HOGP_HOSTS; i++) st[i] = s_clip.s[i].tx.active ? "sending" : s_clip.s[i].sub ? "subscribed" : "-";
+    xSemaphoreGive(s_lock);
+    if (gen) printf("  clipboard: latest from PC %d, %u bytes, %lld s ago; PC 1 %s, PC 2 %s; free heap %lu\n", from + 1,
+                    clen, (long long)(age / 1000000), st[0], st[1], (unsigned long)esp_get_free_heap_size());
+    else printf("  clipboard: latest none; PC 1 %s, PC 2 %s; free heap %lu\n", st[0], st[1],
+                (unsigned long)esp_get_free_heap_size());
+    if (s_typing) {
+        xSemaphoreTake(s_type_lock, portMAX_DELAY);
+        int tpc = s_type.pc;
+        uint16_t typed = s_type.typed;
+        xSemaphoreGive(s_type_lock);
+        printf("  typing: PC %d, %u typed\n", tpc + 1, typed);
+    }
+#endif
 }
 
 static int bond_list(esp_ble_bond_dev_t **out) {
@@ -1510,9 +1723,167 @@ void hogp_forget_all(void) {  // the two PCs only; BLE keyboards/mice share the 
 void hogp_set_setup_cb(hogp_setup_cb_t cb) { s_setup_cb = cb; }
 void hogp_resend_os(void) {}  // one chip: no OS detection (yet)
 
+// Bench aid: a made-up clipboard text of kb KB (0 = 100 bytes) as if copied on PC `pc`.
+// ---------------------------------------------------------------- Right Ctrl + V: type the shared text
+#if HOGP_CLIP
+// s_type_lock is held around "still typing? then send this report", and the PC reports from the ESP32
+// take it before they go out (hogp_clip_type_input). So once a key of the user's stops typing, not
+// one more typed report reaches the PC, not even a key-up: the user's report has replaced the
+// keyboard state. Order: s_type_lock, then s_lock (hogp_kbd takes s_lock itself).
+
+#define TYPE_WAIT_MS 3000  // the hotkey's keys must be let go within this
+
+// One report, only while still typing. False: stopped.
+static bool type_report(int pc, uint8_t mods, uint8_t code) {
+    uint8_t k[6] = {code};
+    xSemaphoreTake(s_type_lock, portMAX_DELAY);
+    bool on = s_type.phase == CT_TYPING;
+    if (on) hogp_kbd(pc, mods, k);
+    xSemaphoreGive(s_type_lock);
+    return on;
+}
+
+// Pressed like a person, as km_glue.c's tap(): modifier, key, key up, modifier up.
+static bool type_tap(int pc, uint8_t mods, uint8_t code) {
+    if (mods) {
+        if (!type_report(pc, mods, 0)) return false;
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    if (!type_report(pc, mods, code)) return false;
+    vTaskDelay(pdMS_TO_TICKS(20));
+    if (!type_report(pc, mods, 0)) return false;
+    vTaskDelay(pdMS_TO_TICKS(mods ? 30 : 15));
+    if (mods) {
+        if (!type_report(pc, 0, 0)) return false;
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    return true;
+}
+
+static void type_task(void *arg) {
+    (void)arg;
+    int pc = s_type.pc;
+    const char *why = "done";
+    for (int waited = 0;; waited += 20) {
+        xSemaphoreTake(s_type_lock, portMAX_DELAY);
+        ct_phase_t ph = s_type.phase;
+        if (ph == CT_WAIT_RELEASE && waited >= TYPE_WAIT_MS) {
+            s_type.phase = CT_IDLE;
+            s_type.why = CT_STOP_HELD;
+            ph = CT_IDLE;
+        }
+        xSemaphoreGive(s_type_lock);
+        if (ph != CT_WAIT_RELEASE) break;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    for (;;) {
+        uint8_t mods = 0, code = 0;
+        xSemaphoreTake(s_type_lock, portMAX_DELAY);
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        bool link = s_host[pc].used && s_host[pc].enc;
+        ct_step_t st = link ? clip_type_next(&s_type, s_clip.text, s_clip.len, s_clip.gen, &mods, &code) : CT_STOPPED;
+        xSemaphoreGive(s_lock);
+        if (!link && s_type.phase != CT_IDLE) {
+            s_type.phase = CT_IDLE;
+            why = "the PC's link went down";
+        }
+        xSemaphoreGive(s_type_lock);
+        if (st != CT_KEY) break;
+        if (!type_tap(pc, mods, code)) break;
+    }
+    xSemaphoreTake(s_type_lock, portMAX_DELAY);
+    if (clip_type_release_due(&s_type)) {  // nothing typed left held, even if a key-up was lost
+        static const uint8_t none[6];
+        hogp_kbd(pc, 0, none);
+    }
+    switch (s_type.why) {
+    case CT_STOP_KEY: why = "stopped by a key or click"; break;
+    case CT_STOP_SWITCH: why = "switched PC"; break;
+    case CT_STOP_NEW_TEXT: why = "a new text came"; break;
+    case CT_STOP_HELD: why = "keys still held"; break;
+    default: break;
+    }
+    uint16_t typed = s_type.typed, skipped = s_type.skipped;
+    s_type.phase = CT_IDLE;
+    xSemaphoreGive(s_type_lock);
+    ESP_LOGI(TAG, "PC %d: typed %u, skipped %u (%s)", pc + 1, typed, skipped, why);
+    s_typing = false;
+    vTaskDelete(NULL);
+}
+#endif
+
+void hogp_clip_type(int pc, uint8_t layout, bool mac) {
+#if HOGP_CLIP
+    if (pc < 0 || pc >= HOGP_HOSTS) return;
+    if (s_typing) {
+        ESP_LOGI(TAG, "PC %d: already typing", pc + 1);
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    uint32_t gen = s_clip.gen;
+    uint16_t len = s_clip.len;
+    xSemaphoreGive(s_lock);
+    if (!gen) {
+        ESP_LOGI(TAG, "PC %d: no shared text to type", pc + 1);
+        return;
+    }
+    xSemaphoreTake(s_type_lock, portMAX_DELAY);
+    clip_type_begin(&s_type, pc, layout, mac, gen);
+    xSemaphoreGive(s_type_lock);
+    s_typing = true;
+    ESP_LOGI(TAG, "PC %d: typing the shared text (%u bytes, %s%s)", pc + 1, len,
+             layout ? "German" : "US", mac ? ", Mac" : "");
+    if (xTaskCreate(type_task, "cliptype", 3072, NULL, 4, NULL) != pdPASS) {
+        ESP_LOGW(TAG, "couldn't start typing");
+        s_typing = false;
+    }
+#else
+    (void)layout;
+    (void)mac;
+    ESP_LOGI(TAG, "PC %d: no shared text in this build", pc + 1);
+#endif
+}
+
+void hogp_clip_type_input(int pc, uint8_t rid, const uint8_t *d, uint8_t n) {
+#if HOGP_CLIP
+    if (!s_typing) return;
+    xSemaphoreTake(s_type_lock, portMAX_DELAY);
+    clip_type_input(&s_type, pc, rid, d, n);
+    xSemaphoreGive(s_type_lock);
+#else
+    (void)pc;
+    (void)rid;
+    (void)d;
+    (void)n;
+#endif
+}
+
+void hogp_clip_test(int pc, int kb) {
+#if HOGP_CLIP
+    if (pc < 0 || pc >= HOGP_HOSTS) return;
+    uint16_t want = kb <= 0 ? 100 : kb >= 16 ? CLIP_MAX : (uint16_t)(kb * 1024);
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    // made in that PC's receive buffer (no extra 16 KB); a text it was sending right now is dropped
+    clip_rx_reset(&s_clip.s[pc].rx);
+    uint16_t n = clip_test_text(s_clip.s[pc].rxbuf, want);
+    clip_hub_put(&s_clip, pc, s_clip.s[pc].rxbuf, n, esp_timer_get_time());
+    xSemaphoreGive(s_lock);
+    ESP_LOGI(TAG, "clip test: %u bytes as if from PC %d", n, pc + 1);
+#else
+    (void)pc;
+    (void)kb;
+#endif
+}
+
 esp_err_t hogp_init(hogp_leds_cb_t leds_cb) {
     s_leds_cb = leds_cb;
     s_lock = xSemaphoreCreateMutex();
+#if HOGP_CLIP
+    s_type_lock = xSemaphoreCreateMutex();
+#endif
+#if HOGP_CLIP
+    clip_hub_init(&s_clip);
+#endif
     owners_load();
     xTaskCreate(abs_task, "hogp_abs", 2560, NULL, 6, NULL);
 

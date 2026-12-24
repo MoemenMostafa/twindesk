@@ -3,6 +3,8 @@
 // It asks the switch nothing that needs an answer: no reads, writes without response. The switch may
 // drop an answer while its link is full of mouse reports, and macOS then ends the whole link 30 s
 // later (Bluetooth's ATT timeout), keyboard and mouse included.
+// One exception, once per connection (and again if the switch changes its table): switching on the clipboard notifications (a descriptor write
+// the switch answers). Benched on the C3 with 20 on/off rounds while moving hard: no link dropped.
 import CoreBluetooth
 import Foundation
 
@@ -39,6 +41,18 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     static let serviceUUID = CBUUID(string: "E7D4B0A0-5F1E-4C3A-9B6D-0B1E5E7A5E01")  // the switch's setup service
     static let characteristicUUID = CBUUID(string: "E7D4B0A0-5F1E-4C3A-9B6D-0B1E5E7A5E02")
     static let hidUUID = CBUUID(string: "1812")
+    /// The shared clipboard (switch firmware with it): its own service, one characteristic for both
+    /// directions (writes without response from here, notifications from the switch).
+    static let clipServiceUUID = CBUUID(string: "E7D4B0A0-5F1E-4C3A-9B6D-0B1E5E7A5E04")
+    static let clipCharUUID = CBUUID(string: "E7D4B0A0-5F1E-4C3A-9B6D-0B1E5E7A5E03")
+    static let clipPace: TimeInterval = 0.015  // one clipboard packet per 15 ms
+
+    /// A clipboard notification from the switch (one packet).
+    var onClipPacket: ((Data) -> Void)?
+    /// After each connection: whether the switch has the clipboard, and the link's ATT MTU.
+    var onClipAvailable: ((Bool, Int) -> Void)?
+    /// Switching the clipboard notifications on failed (true) or worked (false).
+    var onClipNotifyFailed: ((Bool) -> Void)?
 
     var onState: ((LinkState) -> Void)?
     private(set) var state: LinkState = .starting {
@@ -52,6 +66,9 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     private var setupChar: CBCharacteristic?
     private var pending: [String] = []
     private var retryWork: DispatchWorkItem?
+    private var clipChar: CBCharacteristic?
+    private var clipQueue: [Data] = []
+    private var clipTimer: Timer?
 
     /// Lines not yet written (for tests).
     var pendingForTest: [String] { return pending }
@@ -78,6 +95,26 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
     func send(_ lines: [String]) {
         pending = lines
         flush()
+    }
+
+    /// Clipboard packets, written one per 15 ms; replaces any not written yet. [] stops sending.
+    func sendClip(_ packets: [Data]) {
+        clipQueue = packets
+        if packets.isEmpty || clipTimer != nil { return }
+        clipTimer = Timer.scheduledTimer(withTimeInterval: SwitchLink.clipPace, repeats: true) { [weak self] _ in
+            self?.pumpClip()
+        }
+    }
+
+    private func pumpClip() {
+        guard let d = device, let c = clipChar, !clipQueue.isEmpty else {
+            clipTimer?.invalidate()
+            clipTimer = nil
+            return
+        }
+        if d.canSendWriteWithoutResponse {
+            d.writeValue(clipQueue.removeFirst(), for: c, type: .withoutResponse)
+        }
     }
 
     /// Adds one line after any unsent ones (unless it is already waiting): the periodic hello, which
@@ -147,6 +184,10 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
         retryWork = nil
         device = nil
         setupChar = nil
+        clipChar = nil
+        clipQueue = []
+        clipTimer?.invalidate()
+        clipTimer = nil
     }
 
     /// The link dropped or failed: search again later.
@@ -181,7 +222,7 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
         guard isOurs(peripheral) else { return }
-        peripheral.discoverServices([SwitchLink.serviceUUID])
+        peripheral.discoverServices([SwitchLink.serviceUUID, SwitchLink.clipServiceUUID])
     }
 
     func centralManager(_ central: CBCentralManager, didFailToConnect peripheral: CBPeripheral, error: Error?) {
@@ -206,10 +247,29 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
             return
         }
         peripheral.discoverCharacteristics([SwitchLink.characteristicUUID], for: s)
+        if let clip = peripheral.services?.first(where: { $0.uuid == SwitchLink.clipServiceUUID }) {
+            peripheral.discoverCharacteristics([SwitchLink.clipCharUUID], for: clip)
+        } else {
+            twindeskLog("this switch has no shared clipboard (needs a switch update)")
+            onClipAvailable?(false, 0)
+        }
     }
 
     func peripheral(_ peripheral: CBPeripheral, didDiscoverCharacteristicsFor service: CBService, error: Error?) {
         guard isOurs(peripheral) else { return }
+        if service.uuid == SwitchLink.clipServiceUUID {
+            guard let c = service.characteristics?.first(where: { $0.uuid == SwitchLink.clipCharUUID }) else {
+                twindeskLog("no clipboard characteristic (\(error?.localizedDescription ?? "not found"))")
+                onClipAvailable?(false, 0)
+                return
+            }
+            clipChar = c
+            peripheral.setNotifyValue(true, for: c)  // once per discovery (a connection, or a table change)
+            let mtu = peripheral.maximumWriteValueLength(for: .withoutResponse) + 3
+            twindeskLog("clipboard: found (MTU \(mtu))")
+            onClipAvailable?(true, mtu)
+            return
+        }
         guard let c = service.characteristics?.first(where: { $0.uuid == SwitchLink.characteristicUUID }) else {
             twindeskLog("no setup characteristic (\(error?.localizedDescription ?? "not found"))")
             lost()
@@ -220,6 +280,34 @@ final class SwitchLink: NSObject, CBCentralManagerDelegate, CBPeripheralDelegate
         twindeskLog("connected to the switch as \(pc)")
         state = .connected(pc: pc)
         flush()
+    }
+
+    /// The switch changed its GATT table (its Service Changed, as on the first connection after an
+    /// update: macOS had the old table cached). Every characteristic may be stale: find both again.
+    func peripheral(_ peripheral: CBPeripheral, didModifyServices invalidatedServices: [CBService]) {
+        guard isOurs(peripheral) else { return }
+        twindeskLog("the switch changed its services: looking again")
+        setupChar = nil
+        clipChar = nil
+        clipQueue = []
+        clipTimer?.invalidate()
+        clipTimer = nil
+        peripheral.discoverServices([SwitchLink.serviceUUID, SwitchLink.clipServiceUUID])
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateNotificationStateFor characteristic: CBCharacteristic,
+                    error: Error?) {
+        guard isOurs(peripheral), characteristic.uuid == SwitchLink.clipCharUUID else { return }
+        if let error = error {
+            twindeskLog("clipboard: notifications not switched on: \(error.localizedDescription)")
+        }
+        onClipNotifyFailed?(error != nil)
+    }
+
+    func peripheral(_ peripheral: CBPeripheral, didUpdateValueFor characteristic: CBCharacteristic, error: Error?) {
+        guard isOurs(peripheral), characteristic.uuid == SwitchLink.clipCharUUID,
+              error == nil, let value = characteristic.value else { return }
+        onClipPacket?(value)
     }
 
     func peripheralIsReady(toSendWriteWithoutResponse peripheral: CBPeripheral) {

@@ -109,7 +109,8 @@ picture, with a 3D view of the board and case (download it and open it in a brow
 </p>
 
 ⭐ **Star or watch the repo to follow along:** the first carrier boards are on order, and more build
-photos and test results will land here.
+photos and test results will land here. The build log with each step as it happens is on
+[Hackaday.io](https://hackaday.io/project/207900-twindesk).
 
 ## Repository
 

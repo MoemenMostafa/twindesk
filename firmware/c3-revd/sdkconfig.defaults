@@ -16,3 +16,5 @@ CONFIG_BT_BLE_SMP_ENABLE=y
 
 # Console and logs on the C3's own USB-C port; UART0 (TX GPIO21, RX GPIO20) is the link to the ESP32
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# Tell PCs paired before a firmware update that the attribute table changed (hogp.c DB_VER).
+CONFIG_BT_GATTS_SEND_SERVICE_CHANGE_MANUAL=y
