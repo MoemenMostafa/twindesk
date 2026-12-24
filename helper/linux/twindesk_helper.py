@@ -163,6 +163,83 @@ class ClipReceiver:
         return text if ok else None
 
 
+def size_text(n):
+    """A size for the status line: '512 B', '1.2 KB' (one decimal under 10 KB), '42 KB'."""
+    if n < 1024:
+        return "%d B" % n
+    kb = n / 1024
+    return "%.1f KB" % kb if kb < 10 else "%d KB" % round(kb)
+
+
+class ClipShare:
+    """What to send and what to set, for this PC (pure; the runtime does the clipboard and Bluetooth).
+    Remembers a hash of the last text that crossed either way, so a copy of it isn't sent back."""
+
+    def __init__(self, enabled=True):
+        self.enabled = enabled
+        self.connected = False
+        self.available = True  # the switch has the clipboard characteristic
+        self.mtu = 23
+        self._id = 0
+        self._last = None
+        self._msg = None
+        self._rx = ClipReceiver()
+
+    @staticmethod
+    def _hash(data):
+        import hashlib
+        return hashlib.sha256(data).digest()
+
+    def on_connect(self, mtu):
+        self.connected, self.available, self.mtu = True, True, mtu or 23
+        self._rx.reset()
+
+    def on_disconnect(self):
+        self.connected = False
+        self._rx.reset()
+
+    def set_enabled(self, on):
+        self.enabled = bool(on)
+
+    def on_copy(self, text):
+        """The packets to send for a new copy; [] when nothing is to be sent."""
+        if not self.enabled or not self.connected or not self.available or not text:
+            return []
+        data = clip_normalize(text).encode("utf-8")
+        if not data:
+            return []
+        if len(data) > CLIP_MAX:
+            self._msg = "Clipboard: last copy too big to share (%s)" % size_text(len(data))
+            return []
+        h = self._hash(data)
+        if h == self._last:
+            return []
+        self._last = h
+        self._id = clip_next_id(self._id)
+        self._msg = "Clipboard: shared %s to the other PC" % size_text(len(data))
+        return clip_packets(data, self.mtu, self._id)
+
+    def on_packet(self, pkt):
+        """The text to set when this notification completed one; else None."""
+        data = self._rx.feed(pkt)
+        if data is None or not self.enabled:
+            return None
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        self._last = self._hash(data)
+        self._msg = "Clipboard: got %s from the other PC" % size_text(len(data))
+        return text
+
+    def status(self):
+        if not self.enabled:
+            return "Clipboard: off"
+        if not self.available:
+            return "Clipboard: needs a switch update"
+        return self._msg or "Clipboard: on"
+
+
 _CLIP_PATTERN = "Twindesk clipboard test \u0645\u0631\u062d\u0628\u0627 \U0001f44b\n".encode("utf-8")
 
 
@@ -296,7 +373,8 @@ def xkb_query_layout(text):
 # ---- the top-bar icon's menu (pure; the D-Bus side is the Tray class) ----
 
 MENU_VERSION, MENU_STATUS, MENU_SEND, MENU_LEFT, MENU_RIGHT, MENU_QUIT = 1, 2, 4, 5, 6, 8
-_ACTIONS = {MENU_SEND: "send", MENU_LEFT: "left", MENU_RIGHT: "right", MENU_QUIT: "quit"}
+MENU_CLIP, MENU_CLIPLINE = 9, 10
+_ACTIONS = {MENU_SEND: "send", MENU_LEFT: "left", MENU_RIGHT: "right", MENU_QUIT: "quit", MENU_CLIP: "clip"}
 
 # Two screens, the pointer crossing between them (helper/icon/menubar.svg, padded square). Drawn in
 # the panel's text colour: KDE swaps the ColorScheme-Text colour for its own; GNOME's top bar is dark
@@ -327,7 +405,7 @@ def status_text(switch_name, rects):
     return "Connected: %s · %d×%d, %s" % (pc_label(switch_name), w, h, count)
 
 
-def menu_items(version, status, side):
+def menu_items(version, status, side, clip_on=True, clip_line=None):
     """The menu, top to bottom: [(id, dbusmenu properties)]."""
     def radio(label, on):
         return {"label": label, "toggle-type": "radio", "toggle-state": 1 if on else 0}
@@ -338,6 +416,8 @@ def menu_items(version, status, side):
         (MENU_SEND, {"label": "Send setup now"}),
         (MENU_LEFT, radio("Other PC is on the left", side == "left")),
         (MENU_RIGHT, radio("Other PC is on the right", side == "right")),
+        (MENU_CLIP, {"label": "Share clipboard", "toggle-type": "checkmark", "toggle-state": 1 if clip_on else 0}),
+        (MENU_CLIPLINE, {"label": clip_line or ("Clipboard: on" if clip_on else "Clipboard: off"), "enabled": False}),
         (7, {"type": "separator"}),
         (MENU_QUIT, {"label": "Quit Twindesk"}),
     ]
@@ -352,24 +432,37 @@ def menu_action(item_id):
     return _ACTIONS.get(item_id)
 
 
-def load_side(path):
-    """The side the user picked for the other PC ('left'/'right'), from helper.conf; None if unset."""
+def load_conf(path):
+    """helper.conf as a dict of its key=value lines; {} when missing."""
+    conf = {}
     try:
         with open(path, encoding="utf-8") as f:
             for line in f:
-                k, _, v = line.strip().partition("=")
-                if k == "other" and v in ("left", "right"):
-                    return v
+                k, sep, v = line.strip().partition("=")
+                if sep and k:
+                    conf[k] = v
     except OSError:
         pass
-    return None
+    return conf
+
+
+def save_conf(path, conf):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + ".new", "w", encoding="utf-8") as f:
+        f.writelines("%s=%s\n" % kv for kv in conf.items())
+    os.replace(path + ".new", path)
+
+
+def load_side(path):
+    """The side the user picked for the other PC ('left'/'right'), from helper.conf; None if unset."""
+    v = load_conf(path).get("other")
+    return v if v in ("left", "right") else None
 
 
 def save_side(path, side):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path + ".new", "w", encoding="utf-8") as f:
-        f.write("other=%s\n" % side)
-    os.replace(path + ".new", path)
+    conf = load_conf(path)
+    conf["other"] = side
+    save_conf(path, conf)
 
 
 # ---- updates (the logic is pure; the network calls are passed in) ----

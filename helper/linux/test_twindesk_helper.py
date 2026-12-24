@@ -363,6 +363,20 @@ class TrayMenu(unittest.TestCase):
             f.write("other=up\n")
         self.assertIsNone(th.load_side(path))
 
+    def test_clip_menu_items(self):
+        items = th.menu_items("1.0", "x", None, clip_on=False, clip_line="Clipboard: off")
+        ids = [i for i, _ in items]
+        by_id = dict(items)
+        self.assertEqual(by_id[th.MENU_CLIP], {"label": "Share clipboard", "toggle-type": "checkmark",
+                                               "toggle-state": 0})
+        self.assertEqual(by_id[th.MENU_CLIPLINE], {"label": "Clipboard: off", "enabled": False})
+        quit_sep = ids.index(th.MENU_QUIT) - 1
+        self.assertTrue(ids.index(th.MENU_RIGHT) < ids.index(th.MENU_CLIP) < quit_sep)
+        self.assertTrue(ids.index(th.MENU_RIGHT) < ids.index(th.MENU_CLIPLINE) < quit_sep)
+        self.assertEqual(dict(th.menu_items("1.0", "x", None))[th.MENU_CLIP]["toggle-state"], 1)
+        self.assertEqual(th.menu_action(th.MENU_CLIP), "clip")
+        self.assertIsNone(th.menu_action(th.MENU_CLIPLINE))
+
     def test_tray_icon(self):
         import xml.etree.ElementTree as ET
         root = ET.fromstring(th.TRAY_ICON_SVG)
@@ -424,6 +438,105 @@ class TrayMenu(unittest.TestCase):
         h = self._menu_helper()
         h._menu_action("quit")
         self.assertTrue(h.loop.quit_called)
+
+
+class ClipShareTests(unittest.TestCase):
+    def test_copy_sends_packets_and_says_so(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        pk = s.on_copy("hello\r\nworld")
+        self.assertEqual(pk, th.clip_packets(b"hello\nworld", 64, 1))
+        self.assertEqual(s.status(), "Clipboard: shared 11 B to the other PC")
+
+    def test_nothing_sent_when_not_connected_off_empty_or_dupe(self):
+        s = th.ClipShare()
+        self.assertEqual(s.on_copy("a"), [])  # not connected, and not queued
+        s.on_connect(64)
+        self.assertEqual(s.on_copy(""), [])
+        self.assertNotEqual(s.on_copy("a"), [])
+        self.assertEqual(s.on_copy("a"), [])  # same as the last text that crossed
+        s.set_enabled(False)
+        self.assertEqual(s.on_copy("b"), [])
+        self.assertEqual(s.status(), "Clipboard: off")
+
+    def test_status_before_any_text_and_without_the_characteristic(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        self.assertEqual(s.status(), "Clipboard: on")
+        s.available = False
+        self.assertEqual(s.status(), "Clipboard: needs a switch update")
+        self.assertEqual(s.on_copy("a"), [])
+
+    def test_too_big(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        self.assertEqual(s.on_copy("x" * 16385), [])
+        self.assertEqual(s.status(), "Clipboard: last copy too big to share (16 KB)")
+
+    def test_received_text_is_set_once_and_not_sent_back(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        text = "\u0645\u0631\u062d\u0628\u0627 \U0001f44b"
+        got = [s.on_packet(p) for p in th.clip_packets(text.encode(), 64, 7)]
+        self.assertEqual(got[-1], text)
+        self.assertTrue(all(g is None for g in got[:-1]))
+        self.assertEqual(s.status(), "Clipboard: got 15 B from the other PC")
+        self.assertEqual(s.on_copy(text), [])
+
+    def test_own_set_is_not_sent_back(self):  # Linux reports each change twice, its own set too
+        s = th.ClipShare()
+        s.on_connect(64)
+        for p in th.clip_packets(b"B", 64, 3):
+            s.on_packet(p)
+        self.assertEqual(s.on_copy("B"), [])
+        self.assertEqual(s.on_copy("B"), [])
+
+    def test_copy_a_receive_b_copy_a_again_sends_a(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        s.on_copy("A")
+        for p in th.clip_packets(b"B", 64, 3):
+            s.on_packet(p)
+        self.assertNotEqual(s.on_copy("A"), [])
+
+    def test_off_ignores_received_text(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        s.set_enabled(False)
+        self.assertIsNone([s.on_packet(p) for p in th.clip_packets(b"B", 64, 3)][-1])
+
+    def test_reconnect_drops_half_text(self):
+        s = th.ClipShare()
+        s.on_connect(64)
+        pk = th.clip_packets(b"x" * 200, 64, 4)
+        for p in pk[:2]:
+            s.on_packet(p)
+        s.on_disconnect()
+        s.on_connect(64)
+        self.assertIsNone([s.on_packet(p) for p in pk[2:]][-1])
+
+    def test_ids_count_up_per_text(self):
+        s = th.ClipShare()
+        s.on_connect(23)
+        self.assertEqual(s.on_copy("a")[0][1], 1)
+        self.assertEqual(s.on_copy("b")[0][1], 2)
+
+    def test_size_text(self):
+        self.assertEqual([th.size_text(n) for n in (512, 1229, 43008)], ["512 B", "1.2 KB", "42 KB"])
+
+    def test_conf_keeps_both_keys(self):
+        import tempfile
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d)
+        path = os.path.join(d, "twindesk", "helper.conf")
+        self.assertEqual(th.load_conf(path), {})
+        th.save_side(path, "left")
+        conf = th.load_conf(path)
+        conf["clipboard"] = "off"
+        th.save_conf(path, conf)
+        th.save_side(path, "right")
+        self.assertEqual(th.load_conf(path), {"other": "right", "clipboard": "off"})
+        self.assertEqual(th.load_side(path), "right")
 
 
 if __name__ == "__main__":
