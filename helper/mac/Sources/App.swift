@@ -50,6 +50,12 @@ final class MenuController: NSObject {
     private let leftItem = NSMenuItem(title: "Other PC is on the left", action: nil, keyEquivalent: "")
     private let rightItem = NSMenuItem(title: "Other PC is on the right", action: nil, keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Start at login", action: nil, keyEquivalent: "")
+    private let clipItem = NSMenuItem(title: "Share clipboard", action: nil, keyEquivalent: "")
+    private let clipLine = NSMenuItem(title: "Clipboard: on", action: nil, keyEquivalent: "")
+    /// The shared clipboard: on by default, saved as "shareClipboard".
+    private lazy var share = ClipShare(enabled: defaults.object(forKey: "shareClipboard") as? Bool ?? true)
+    private var pasteTimer: Timer?
+    private var lastChange = NSPasteboard.general.changeCount
     private let quitItem = NSMenuItem(title: "Quit Twindesk", action: nil, keyEquivalent: "q")
     /// "Update to x.y.z", shown once a newer release is out. One click runs the installer, which quits
     /// this copy, puts the new one in place and opens it. Never automatic: an ad-hoc signed app that
@@ -83,6 +89,26 @@ final class MenuController: NSObject {
 
         link.onState = { [weak self] state in
             self?.linkChanged(state)
+        }
+        link.onClipAvailable = { [weak self] available, mtu in
+            guard let self = self else { return }
+            if available {
+                self.share.onConnect(mtu: mtu)
+            } else {
+                self.share.available = false
+            }
+            self.updateMenu()
+        }
+        link.onClipNotifyFailed = { [weak self] failed in
+            self?.share.linkProblem = failed ? "Clipboard: Bluetooth refused, see the log" : nil
+            self?.updateMenu()
+        }
+        link.onClipPacket = { [weak self] data in
+            self?.clipPacket(data)
+        }
+        // macOS has no clipboard change notification: look at the change count twice a second
+        pasteTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            self?.pasteboardTick()
         }
         NotificationCenter.default.addObserver(
             self, selector: #selector(screensChanged(_:)),
@@ -127,6 +153,9 @@ final class MenuController: NSObject {
         add(leftItem, #selector(otherLeft), to: menu)
         add(rightItem, #selector(otherRight), to: menu)
         add(loginItem, #selector(toggleLogin), to: menu)
+        add(clipItem, #selector(toggleClip), to: menu)
+        clipLine.isEnabled = false
+        menu.addItem(clipLine)
         menu.addItem(NSMenuItem.separator())
         add(quitItem, #selector(quit), to: menu)
         return menu
@@ -158,6 +187,8 @@ final class MenuController: NSObject {
         leftItem.state = side == "left" ? .on : .off
         rightItem.state = side == "right" ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
+        clipItem.state = share.enabled ? .on : .off
+        clipLine.title = share.status()
     }
 
     @objc private func openBluetoothSettings() {
@@ -194,6 +225,14 @@ final class MenuController: NSObject {
         } catch {
             twindeskLog("start at login: \(error.localizedDescription)")
         }
+        updateMenu()
+    }
+
+    @objc private func toggleClip() {
+        share.enabled.toggle()
+        defaults.set(share.enabled, forKey: "shareClipboard")
+        if !share.enabled { link.sendClip([]) }
+        twindeskLog("share clipboard \(share.enabled ? "on" : "off")")
         updateMenu()
     }
 
@@ -257,10 +296,50 @@ final class MenuController: NSObject {
         }
     }
 
+    // MARK: shared clipboard
+
+    /// Twice a second: a new copy goes to the switch (not secrets, not what just came from it).
+    private func pasteboardTick() {
+        let pb = NSPasteboard.general
+        let count = pb.changeCount
+        guard count != lastChange else { return }
+        lastChange = count
+        guard share.enabled, share.connected, share.available else { return }  // not read at all then
+        if #available(macOS 15.4, *) {
+            if pb.accessBehavior == .alwaysDeny {
+                share.problem = "Clipboard: allow pasting in System Settings › Privacy & Security"
+                updateMenu()
+                return
+            }
+        }
+        share.problem = nil
+        if isSecretCopy(types: (pb.types ?? []).map { $0.rawValue }) {
+            twindeskLog("secret copy skipped")
+            return
+        }
+        guard let text = pb.string(forType: .string) else { return }
+        let packets = share.onCopy(text)
+        if !packets.isEmpty {
+            twindeskLog("clipboard: sending \(packets.count) packets")
+            link.sendClip(packets)
+        }
+        updateMenu()
+    }
+
+    private func clipPacket(_ data: Data) {
+        guard let text = share.onPacket(data) else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(text, forType: .string)  // the next tick sees it as the last text that crossed
+        twindeskLog("clipboard: got \(text.utf8.count) bytes from the other PC")
+        updateMenu()
+    }
+
     // MARK: sending
 
     private func linkChanged(_ state: LinkState) {
         lastSent = nil  // a new connection (or none): send again once connected
+        if case .connected = state {} else { share.onDisconnect() }
         if case .connected = state {
             sendScreens(force: false)
         } else {
