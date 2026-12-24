@@ -197,6 +197,19 @@ static void test_core(void) {
     CHECK(o.keys[0] == 0);
     km_core_kbd(0x02, 0, none, 4300);
 
+    // Right Ctrl + V types the latest shared text, and V is not typed
+    uint8_t kv[6] = {0x19};
+    o.act = 0;
+    km_core_kbd(0x02, 0x10, none, 4310);
+    km_core_kbd(0x02, 0x10, kv, 4320);
+    CHECK(o.act == KM_ACT_TYPE_CLIP);
+    CHECK(o.keys[0] == 0);
+    km_core_kbd(0x02, 0, none, 4330);
+    o.act = 0;
+    km_core_kbd(0x02, 0, kv, 4340);  // V alone is just typing
+    CHECK(o.act == 0 && o.keys[0] == 0x19);
+    km_core_kbd(0x02, 0, none, 4350);
+
     // Right Ctrl + Shift (either) + S: the same, first setting that PC's keyboard to German
     o.act = 0;
     km_core_kbd(0x02, 0x10 | 0x02, none, 4400);

@@ -30,6 +30,7 @@
 #endif
 #if HOGP_CLIP
 #include "clip_hub.h"
+#include "clip_type.h"
 #include "esp_system.h"
 #endif
 
@@ -293,6 +294,9 @@ static volatile int s_smooth_ms = 20;  // bridges most late mouse reports; 12 le
 static host_t s_host[HOGP_HOSTS];
 #if HOGP_CLIP
 static clip_hub_t s_clip;  // under s_lock
+static SemaphoreHandle_t s_type_lock;  // Right Ctrl + V (see type_task)
+static clip_type_t s_type;             // under s_type_lock
+static volatile bool s_typing;
 #endif
 
 // Hook for the chip that owns the PC links: a PC's link is now encrypted (bda: its connection address).
@@ -1654,6 +1658,13 @@ void hogp_status(void) {
                     clen, (long long)(age / 1000000), st[0], st[1], (unsigned long)esp_get_free_heap_size());
     else printf("  clipboard: latest none; PC 1 %s, PC 2 %s; free heap %lu\n", st[0], st[1],
                 (unsigned long)esp_get_free_heap_size());
+    if (s_typing) {
+        xSemaphoreTake(s_type_lock, portMAX_DELAY);
+        int tpc = s_type.pc;
+        uint16_t typed = s_type.typed;
+        xSemaphoreGive(s_type_lock);
+        printf("  typing: PC %d, %u typed\n", tpc + 1, typed);
+    }
 #endif
 }
 
@@ -1713,6 +1724,136 @@ void hogp_set_setup_cb(hogp_setup_cb_t cb) { s_setup_cb = cb; }
 void hogp_resend_os(void) {}  // one chip: no OS detection (yet)
 
 // Bench aid: a made-up clipboard text of kb KB (0 = 100 bytes) as if copied on PC `pc`.
+// ---------------------------------------------------------------- Right Ctrl + V: type the shared text
+#if HOGP_CLIP
+// s_type_lock is held around "still typing? then send this report", and the PC reports from the ESP32
+// take it before they go out (hogp_clip_type_input). So once a key of the user's stops typing, not
+// one more typed report reaches the PC, not even a key-up: the user's report has replaced the
+// keyboard state. Order: s_type_lock, then s_lock (hogp_kbd takes s_lock itself).
+
+#define TYPE_WAIT_MS 3000  // the hotkey's keys must be let go within this
+
+// One report, only while still typing. False: stopped.
+static bool type_report(int pc, uint8_t mods, uint8_t code) {
+    uint8_t k[6] = {code};
+    xSemaphoreTake(s_type_lock, portMAX_DELAY);
+    bool on = s_type.phase == CT_TYPING;
+    if (on) hogp_kbd(pc, mods, k);
+    xSemaphoreGive(s_type_lock);
+    return on;
+}
+
+// Pressed like a person, as km_glue.c's tap(): modifier, key, key up, modifier up.
+static bool type_tap(int pc, uint8_t mods, uint8_t code) {
+    if (mods) {
+        if (!type_report(pc, mods, 0)) return false;
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    if (!type_report(pc, mods, code)) return false;
+    vTaskDelay(pdMS_TO_TICKS(20));
+    if (!type_report(pc, mods, 0)) return false;
+    vTaskDelay(pdMS_TO_TICKS(mods ? 30 : 15));
+    if (mods) {
+        if (!type_report(pc, 0, 0)) return false;
+        vTaskDelay(pdMS_TO_TICKS(30));
+    }
+    return true;
+}
+
+static void type_task(void *arg) {
+    (void)arg;
+    int pc = s_type.pc;
+    const char *why = "done";
+    for (int waited = 0;; waited += 20) {
+        xSemaphoreTake(s_type_lock, portMAX_DELAY);
+        ct_phase_t ph = s_type.phase;
+        if (ph == CT_WAIT_RELEASE && waited >= TYPE_WAIT_MS) {
+            s_type.phase = CT_IDLE;
+            s_type.why = CT_STOP_HELD;
+            ph = CT_IDLE;
+        }
+        xSemaphoreGive(s_type_lock);
+        if (ph != CT_WAIT_RELEASE) break;
+        vTaskDelay(pdMS_TO_TICKS(20));
+    }
+    for (;;) {
+        uint8_t mods = 0, code = 0;
+        xSemaphoreTake(s_type_lock, portMAX_DELAY);
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        bool link = s_host[pc].used && s_host[pc].enc;
+        ct_step_t st = link ? clip_type_next(&s_type, s_clip.text, s_clip.len, s_clip.gen, &mods, &code) : CT_STOPPED;
+        xSemaphoreGive(s_lock);
+        if (!link && s_type.phase != CT_IDLE) {
+            s_type.phase = CT_IDLE;
+            why = "the PC's link went down";
+        }
+        xSemaphoreGive(s_type_lock);
+        if (st != CT_KEY) break;
+        if (!type_tap(pc, mods, code)) break;
+    }
+    xSemaphoreTake(s_type_lock, portMAX_DELAY);
+    switch (s_type.why) {
+    case CT_STOP_KEY: why = "stopped by a key"; break;
+    case CT_STOP_SWITCH: why = "switched PC"; break;
+    case CT_STOP_NEW_TEXT: why = "a new text came"; break;
+    case CT_STOP_HELD: why = "keys still held"; break;
+    default: break;
+    }
+    uint16_t typed = s_type.typed, skipped = s_type.skipped;
+    s_type.phase = CT_IDLE;
+    xSemaphoreGive(s_type_lock);
+    ESP_LOGI(TAG, "PC %d: typed %u, skipped %u (%s)", pc + 1, typed, skipped, why);
+    s_typing = false;
+    vTaskDelete(NULL);
+}
+#endif
+
+void hogp_clip_type(int pc, uint8_t layout, bool mac) {
+#if HOGP_CLIP
+    if (pc < 0 || pc >= HOGP_HOSTS) return;
+    if (s_typing) {
+        ESP_LOGI(TAG, "PC %d: already typing", pc + 1);
+        return;
+    }
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    uint32_t gen = s_clip.gen;
+    uint16_t len = s_clip.len;
+    xSemaphoreGive(s_lock);
+    if (!gen) {
+        ESP_LOGI(TAG, "PC %d: no shared text to type", pc + 1);
+        return;
+    }
+    xSemaphoreTake(s_type_lock, portMAX_DELAY);
+    clip_type_begin(&s_type, pc, layout, mac, gen);
+    xSemaphoreGive(s_type_lock);
+    s_typing = true;
+    ESP_LOGI(TAG, "PC %d: typing the shared text (%u bytes, %s%s)", pc + 1, len,
+             layout ? "German" : "US", mac ? ", Mac" : "");
+    if (xTaskCreate(type_task, "cliptype", 3072, NULL, 4, NULL) != pdPASS) {
+        ESP_LOGW(TAG, "couldn't start typing");
+        s_typing = false;
+    }
+#else
+    (void)layout;
+    (void)mac;
+    ESP_LOGI(TAG, "PC %d: no shared text in this build", pc + 1);
+#endif
+}
+
+void hogp_clip_type_input(int pc, uint8_t rid, const uint8_t *d, uint8_t n) {
+#if HOGP_CLIP
+    if (!s_typing) return;
+    xSemaphoreTake(s_type_lock, portMAX_DELAY);
+    clip_type_input(&s_type, pc, rid, d, n);
+    xSemaphoreGive(s_type_lock);
+#else
+    (void)pc;
+    (void)rid;
+    (void)d;
+    (void)n;
+#endif
+}
+
 void hogp_clip_test(int pc, int kb) {
 #if HOGP_CLIP
     if (pc < 0 || pc >= HOGP_HOSTS) return;
@@ -1733,6 +1874,9 @@ void hogp_clip_test(int pc, int kb) {
 esp_err_t hogp_init(hogp_leds_cb_t leds_cb) {
     s_leds_cb = leds_cb;
     s_lock = xSemaphoreCreateMutex();
+#if HOGP_CLIP
+    s_type_lock = xSemaphoreCreateMutex();
+#endif
 #if HOGP_CLIP
     clip_hub_init(&s_clip);
 #endif
