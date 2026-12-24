@@ -73,6 +73,18 @@ int main(void) {
     CHECK(type_all(&s, "a\xff" "b\xe2\x82", codes, mods, 64) == 2);
     CHECK(s.skipped == 3);  // ff, and e2 82 cut off: each byte one
 
+    // a dead key is followed by a Space, so it types the character itself
+    typing(&s, 0, KEYMAP_DE, false);
+    CHECK(type_all(&s, "a^b", codes, mods, 64) == 4);
+    CHECK(codes[0] == 0x04 && codes[1] == 0x35 && codes[2] == 0x2C && mods[2] == 0 && codes[3] == 0x05);
+    CHECK(s.typed == 3);
+
+    // web text: a no-break space and curly quotes type as their plain forms
+    typing(&s, 0, KEYMAP_US, false);
+    CHECK(type_all(&s, "a\xc2\xa0" "b \xe2\x80\x98x\xe2\x80\x99 \xe2\x80\x9cy\xe2\x80\x9d", codes, mods, 64) == 11);
+    CHECK(codes[1] == 0x2C && codes[4] == 0x34 && mods[4] == 0 && codes[6] == 0x34 && codes[8] == 0x34 &&
+          mods[8] == KEYMAP_SHIFT && codes[10] == 0x34 && s.skipped == 0);
+
     // phases: wait for the hotkey to be let go, then any key stops it
     clip_type_begin(&s, 0, KEYMAP_US, false, 1);
     CHECK(clip_type_next(&s, (const uint8_t *)"a", 1, 1, &m, &k) == CT_STOPPED);  // not yet
@@ -89,6 +101,29 @@ int main(void) {
     const uint8_t shift[7] = {0x02};
     typing(&s, 0, KEYMAP_US, false);
     CHECK(clip_type_input(&s, 0, RID_KBD, shift, 7) && s.why == CT_STOP_KEY);  // a modifier alone too
+
+    // a click stops it; moving the mouse doesn't
+    const uint8_t click[7] = {0x01};
+    typing(&s, 0, KEYMAP_US, false);
+    CHECK(!clip_type_input(&s, 0, RID_ABS, ZERO, 7));
+    CHECK(clip_type_input(&s, 0, RID_ABS, click, 7) && s.why == CT_STOP_KEY);
+    typing(&s, 0, KEYMAP_US, false);
+    CHECK(clip_type_input(&s, 0, 3 /* relative */, click, 5) && s.why == CT_STOP_KEY);
+
+    // a closing key-up after every end but the user's own key (that report already replaced ours)
+    typing(&s, 0, KEYMAP_US, false);
+    clip_type_input(&s, 0, RID_KBD, key_a, 7);
+    CHECK(!clip_type_release_due(&s));
+    typing(&s, 0, KEYMAP_US, false);
+    clip_type_input(&s, 1, RID_ABS, ZERO, 7);
+    CHECK(clip_type_release_due(&s));
+    typing(&s, 0, KEYMAP_US, false);
+    CHECK(clip_type_next(&s, (const uint8_t *)"", 0, 1, &m, &k) == CT_DONE);
+    CHECK(clip_type_release_due(&s));
+    clip_type_begin(&s, 0, KEYMAP_US, false, 1);  // keys still held: nothing typed, nothing to release
+    s.phase = CT_IDLE;
+    s.why = CT_STOP_HELD;
+    CHECK(!clip_type_release_due(&s));
 
     // test_switch_stops
     typing(&s, 0, KEYMAP_US, false);

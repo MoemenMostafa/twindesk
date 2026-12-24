@@ -68,6 +68,61 @@ int main(void) {
     }
     CHECK(is(KEYMAP_DE, false, '|', KEYMAP_ALTGR, 0x64));  // AltGr + the key left of Y
     CHECK(is(KEYMAP_DE, true, '|', KEYMAP_OPT, 0x24));     // Option + 7 on a German Mac
+    // Right Ctrl + V types any text: every printable ASCII character, except on a German Mac the
+    // three on the keys an ISO Mac reads by its keyboard-type setting (< > ^)
+    for (int layout = KEYMAP_US; layout <= KEYMAP_DE; layout++)
+        for (int mac = 0; mac < 2; mac++)
+            for (int c = 0x20; c < 0x7F; c++) {
+                uint8_t mm, kk;
+                bool skip = layout == KEYMAP_DE && mac && (c == '<' || c == '>' || c == '^');
+                if (keymap((uint8_t)layout, mac, (char)c, &mm, &kk) == skip)
+                    printf("  layout %d%s: '%c' %s\n", layout, mac ? " mac" : "", c, skip ? "typed" : "missing");
+                CHECK(keymap((uint8_t)layout, mac, (char)c, &mm, &kk) != skip);
+            }
+    for (int mac = 0; mac < 2; mac++) {  // US, PC and Mac alike
+        CHECK(is(KEYMAP_US, mac, '"', KEYMAP_SHIFT, 0x34));
+        CHECK(is(KEYMAP_US, mac, '\'', 0, 0x34));
+        CHECK(is(KEYMAP_US, mac, '+', KEYMAP_SHIFT, 0x2E));
+        CHECK(is(KEYMAP_US, mac, ';', 0, 0x33));
+        CHECK(is(KEYMAP_US, mac, '<', KEYMAP_SHIFT, 0x36));
+        CHECK(is(KEYMAP_US, mac, '>', KEYMAP_SHIFT, 0x37));
+        CHECK(is(KEYMAP_US, mac, '[', 0, 0x2F));
+        CHECK(is(KEYMAP_US, mac, '}', KEYMAP_SHIFT, 0x30));
+        CHECK(is(KEYMAP_US, mac, '\\', 0, 0x31));
+        CHECK(is(KEYMAP_US, mac, '`', 0, 0x35));
+        CHECK(is(KEYMAP_US, mac, '~', KEYMAP_SHIFT, 0x35));
+        CHECK(!keymap_dead(KEYMAP_US, mac, '~') && !keymap_dead(KEYMAP_US, mac, '`'));
+    }
+    for (int mac = 0; mac < 2; mac++) {  // German, PC and Mac alike
+        CHECK(is(KEYMAP_DE, mac, '#', 0, 0x32));
+        CHECK(is(KEYMAP_DE, mac, '\'', KEYMAP_SHIFT, 0x32));
+        CHECK(is(KEYMAP_DE, mac, '+', 0, 0x30));
+        CHECK(is(KEYMAP_DE, mac, '*', KEYMAP_SHIFT, 0x30));
+        CHECK(is(KEYMAP_DE, mac, '`', KEYMAP_SHIFT, 0x2E));
+        CHECK(keymap_dead(KEYMAP_DE, mac, '`'));
+    }
+    // German PC: AltGr
+    CHECK(is(KEYMAP_DE, false, '@', KEYMAP_ALTGR, 0x14));
+    CHECK(is(KEYMAP_DE, false, '[', KEYMAP_ALTGR, 0x25));
+    CHECK(is(KEYMAP_DE, false, ']', KEYMAP_ALTGR, 0x26));
+    CHECK(is(KEYMAP_DE, false, '{', KEYMAP_ALTGR, 0x24));
+    CHECK(is(KEYMAP_DE, false, '}', KEYMAP_ALTGR, 0x27));
+    CHECK(is(KEYMAP_DE, false, '\\', KEYMAP_ALTGR, 0x2D));
+    CHECK(is(KEYMAP_DE, false, '~', KEYMAP_ALTGR, 0x30));
+    CHECK(is(KEYMAP_DE, false, '<', 0, 0x64));
+    CHECK(is(KEYMAP_DE, false, '>', KEYMAP_SHIFT, 0x64));
+    CHECK(is(KEYMAP_DE, false, '^', 0, 0x35));
+    CHECK(keymap_dead(KEYMAP_DE, false, '^') && !keymap_dead(KEYMAP_DE, false, '~'));
+    // German Mac: Option
+    CHECK(is(KEYMAP_DE, true, '@', KEYMAP_OPT, 0x0F));
+    CHECK(is(KEYMAP_DE, true, '[', KEYMAP_OPT, 0x22));
+    CHECK(is(KEYMAP_DE, true, ']', KEYMAP_OPT, 0x23));
+    CHECK(is(KEYMAP_DE, true, '{', KEYMAP_OPT, 0x25));
+    CHECK(is(KEYMAP_DE, true, '}', KEYMAP_OPT, 0x26));
+    CHECK(is(KEYMAP_DE, true, '\\', KEYMAP_SHIFT | KEYMAP_OPT, 0x24));
+    CHECK(is(KEYMAP_DE, true, '~', KEYMAP_OPT, 0x11));
+    CHECK(keymap_dead(KEYMAP_DE, true, '~'));
+    CHECK(!keymap_dead(KEYMAP_DE, false, 'a') && !keymap_dead(KEYMAP_US, false, 'a'));
     // a layout the switch doesn't know types as US
     CHECK(is(7, false, '/', 0, 0x38));
     uint8_t m, k;

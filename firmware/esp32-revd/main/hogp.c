@@ -1792,8 +1792,12 @@ static void type_task(void *arg) {
         if (!type_tap(pc, mods, code)) break;
     }
     xSemaphoreTake(s_type_lock, portMAX_DELAY);
+    if (clip_type_release_due(&s_type)) {  // nothing typed left held, even if a key-up was lost
+        static const uint8_t none[6];
+        hogp_kbd(pc, 0, none);
+    }
     switch (s_type.why) {
-    case CT_STOP_KEY: why = "stopped by a key"; break;
+    case CT_STOP_KEY: why = "stopped by a key or click"; break;
     case CT_STOP_SWITCH: why = "switched PC"; break;
     case CT_STOP_NEW_TEXT: why = "a new text came"; break;
     case CT_STOP_HELD: why = "keys still held"; break;
