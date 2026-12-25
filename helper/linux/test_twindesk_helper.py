@@ -189,6 +189,8 @@ class Signal(unittest.TestCase):
         h.notify = h.told.append
         h._update_tray = lambda: h.tray_lines.append((h.signal.mouse_line(), h.signal.kbd_line()))
         h._clip_drop = lambda: None
+        h._clip_connect = lambda dev: None
+        h._clip_dev, h._clip_fd, h._signal_dev = "/dev", 5, None
         return h
 
     def test_helper_warns_once_and_remembers_it(self):
@@ -211,8 +213,37 @@ class Signal(unittest.TestCase):
         h.tick()
         self.assertEqual(h.tray_lines[-1], (None, None))
 
+    def test_another_bluetooth_device_changes_nothing(self):
+        h = self._helper()
+        h.check()
+        told = []
+        for _ in range(5):
+            h._clip_notified(self.BAD_PACKET)
+            told.append(len(h.told))
+            h.target = None  # as _bt_changed does when any device connects or leaves
+            h.check()
+            self.assertIsNotNone(h.tray_lines[-1][0])
+        self.assertEqual(told, [0, 0, 0, 0, 1])
+
+    def test_another_switch_starts_again(self):
+        h = self._helper()
+        h.check()
+        h._clip_notified(self.BAD_PACKET)
+        h.switch.found = ("/dev2", "Twindesk PC 1", "/dev2/char")
+        h.check()
+        self.assertEqual(h.tray_lines[-1], (None, None))
+
+    def test_a_settings_file_that_cannot_be_written_still_warns(self):
+        h = self._helper()
+        h.conf = os.path.join(os.path.dirname(h.conf), "file", "helper.conf")
+        open(os.path.dirname(h.conf), "w").close()  # a file where the folder should be
+        for _ in range(6):
+            h._clip_notified(self.BAD_PACKET)
+        self.assertEqual(len(h.told), 1)
+
     def test_a_new_connection_starts_again(self):
         h = self._helper()
+        h.check()
         h._clip_notified(self.BAD_PACKET)
         h.switch.found = None
         h.check()
@@ -797,6 +828,7 @@ class ClipRuntime(unittest.TestCase):
         h.desktop = None
         h.side, h.conf, h.target = None, os.path.join(d, "twindesk", "helper.conf"), None
         h.clip = th.ClipShare()
+        h.signal, h._signal_dev, h._signal_at = th.SignalWatch(), None, 0
         h.clip.on_connect(64)
         h._clip_char, h._clip_queue, h._pace = "/dev/clip", [], 0
         h._update_tray = lambda: h.tray.update("dev", "x", None, h.clip.enabled, h.clip.status())

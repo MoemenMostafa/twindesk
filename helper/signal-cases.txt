@@ -39,3 +39,5 @@ just late enough | m-8,41;m-8,41;m-8,41;m-8,41;m-8,41 | weak | - | 5
 late but not weak | m-7,200;m-7,200;m-7,200;m-7,200;m-7,200 | good | - | 0
 a minute without use starts again | m-9,52;m-9,52;m-9,52;m-9;m-9,52;m-9,52;m-9,52;m-9,52;m-9,52 | weak | - | 9
 a weak keyboard never notifies | k-20;k-20;k-20;k-20;k-20;k-20 | - | weak | 0
+the median decides, not the last minute | m-7,52;m-7,52;m-7,52;m-7,52;m-20,52 | good | - | 0
+one good minute at the end still warns | m-12,52;m-12,52;m-12,52;m-12,52;m-2,52 | weak | - | 5

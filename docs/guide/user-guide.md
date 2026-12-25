@@ -332,7 +332,7 @@ On Linux:
 | Twindesk (version) | yes | yes | Shows the helper's version. |
 | Update to (version) | yes | | Shows when a newer helper is out. Click it to update. |
 | Status line | yes | yes | For example "Connected: PC 1 · 1920×1080, 1 screen", or "Looking for the switch…". |
-| Mouse signal, Keyboard signal | yes | yes | How well the switch hears your mouse and keyboard: "good", or "weak, move the switch closer". Hidden while the device sleeps, or when the switch's own software is too old to tell. |
+| Mouse signal, Keyboard signal | yes | yes | How well the switch hears your mouse and keyboard: "good", or "weak, move the switch closer". Hidden while the device sleeps, for about a minute after you start using it or connect the PC, or when the switch's own software is too old to tell. |
 | Open Bluetooth settings… | yes | | Shows when the Mac has not allowed Bluetooth for Twindesk. |
 | Send setup now | yes | yes | Sends everything to the switch again. |
 | Other PC is on the left / right | yes | yes | Tells the switch where the other PC's screen is. |

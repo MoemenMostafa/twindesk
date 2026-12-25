@@ -1301,6 +1301,7 @@ class Helper:
         self.smooth = load_smooth(self.conf)
         self.signal = SignalWatch(load_warned(self.conf))
         self.notify = notify
+        self._signal_dev = None  # the switch the readings are from (its device path)
         self._signal_at = 0  # _now() of the last signal packet
         self.tray = Tray(self._menu_action)
         self.loop = None
@@ -1377,9 +1378,12 @@ class Helper:
         found = self.switch.find()
         if found != self.target:
             self.target, self.last_sent = found, None
-            self.signal.reset()
             if found:
                 log("connected to %s" % found[1])
+        # not on found != target: any Bluetooth device coming or going clears the target (_bt_changed)
+        if (found and found[0]) != self._signal_dev:
+            self._signal_dev = found and found[0]
+            self.signal.reset()
         if not found:
             self._clip_drop()
         elif found[0] != self._clip_dev or self._clip_fd is None:
@@ -1423,10 +1427,13 @@ class Helper:
         self._signal_at = self._now()
         now = int(time.time())
         if self.signal.feed(reading, now):
+            self.notify(SIGNAL_TEXT)
             conf = load_conf(self.conf)
             conf["signal_warned"] = str(now)
-            save_conf(self.conf, conf)
-            self.notify(SIGNAL_TEXT)
+            try:
+                save_conf(self.conf, conf)
+            except OSError as e:  # raised here it would end the clipboard notifications, too
+                log("couldn't save the time of the notification: %s" % e)
         self._update_tray()
 
     # ---- shared clipboard ----
