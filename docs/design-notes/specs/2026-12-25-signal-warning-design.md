@@ -54,8 +54,10 @@ the switch about 20 cm away the signal was ideal and 1.4 % were late. (Moved bac
 
 - PC 1 and the Mac came back without pairing again; helpers 0.3.1 and 0.3.0 kept working, the clipboard
   too, both ways. The menu on PC 1 showed what the switch's console printed.
-- Mouse 0 to -2 dB. Late reports: 2.8-3.8 % in normal use (short moves), 1.3-1.5 % while moving slowly
-  without stopping. So slow moves don't raise the share, but normal use with a good signal comes close
-  to the 4 % limit: check it again on the PCB, in normal use, not only in long moves.
-- Keyboard 0 to -10 dB within a few minutes, the switch and keyboard not moved: one reading says
-  little, hence the menu's three. It may still change between good and weak near the limit.
+- 20 one-minute readings in normal use. Mouse 0 to -3 dB all the time ("good"), yet 1.9-8.8 % of its
+  reports were late, over 4 % in 10 of the 20 minutes. So 4 % is too low, and a good signal
+  does not mean no late reports: here they have another cause, not found yet. Without the dB condition
+  this would have nagged. Moving slowly without stopping: 1.3-1.5 %.
+- Keyboard 0 dB for two minutes, then -8 to -11 dB for the rest: the line said weak from the sixth
+  minute on and stayed there. Not known: whether that keyboard's typing suffers, and whether its weak
+  link delays the mouse (both share the ESP32's radio; the late minutes were all with it at -9 to -11).
