@@ -292,6 +292,9 @@ it up to date. There is no Windows helper yet: use the setup page there.
   nothing to install.
 - On a Mac with one screen, the switch places the pointer itself. With several screens, the Mac moves
   the pointer and the switch follows it. The Mac helper chooses this for you.
+- On Linux, the PC moves the pointer and the switch smooths over small gaps in the mouse's Bluetooth
+  signal. To let the switch place the pointer itself, without smoothing, turn **Smooth pointer** off
+  in the helper's menu.
 - The Linux helper reads the pointer speed on GNOME, Cinnamon and KDE. On other desktops it sends no
   speed.
 
@@ -332,6 +335,7 @@ On Linux:
 | Open Bluetooth settings… | yes | | Shows when the Mac has not allowed Bluetooth for Twindesk. |
 | Send setup now | yes | yes | Sends everything to the switch again. |
 | Other PC is on the left / right | yes | yes | Tells the switch where the other PC's screen is. |
+| Smooth pointer | | yes | On: the switch smooths the pointer's movement. Off: it places the pointer directly. Try the other one if the pointer feels jumpy or overshoots. The pointer may jump to a screen edge once when you change it. |
 | Start at login | yes | | Turns the start at login on or off. |
 | Quit Twindesk | yes | yes | Stops the helper. |
 

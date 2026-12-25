@@ -197,6 +197,7 @@ class Review(unittest.TestCase):
         h = object.__new__(th.Helper)
         h.switch, h.desktop = Refusing(), Desk()
         h.side, h.tray = None, None
+        h.smooth = True
         h.target = ("/org/bluez/hci0/dev_X", "Twindesk PC 1", "/org/bluez/hci0/dev_X/service1/char2")
         h.last_sent = ["helper dev", "os linux", "speed 0", "screen 1920x1080", "layout us"]
         h.tick()
@@ -363,6 +364,16 @@ class TrayMenu(unittest.TestCase):
             f.write("other=up\n")
         self.assertIsNone(th.load_side(path))
 
+    def test_smooth_menu_item(self):
+        items = th.menu_items("1.0", "x", None, smooth_on=False)
+        by_id, ids = dict(items), [i for i, _ in items]
+        self.assertEqual(len(ids), len(set(ids)))
+        self.assertEqual(by_id[th.MENU_SMOOTH], {"label": "Smooth pointer", "toggle-type": "checkmark",
+                                                 "toggle-state": 0})
+        self.assertTrue(ids.index(th.MENU_RIGHT) < ids.index(th.MENU_SMOOTH) < ids.index(th.MENU_QUIT) - 1)
+        self.assertEqual(dict(th.menu_items("1.0", "x", None))[th.MENU_SMOOTH]["toggle-state"], 1)
+        self.assertEqual(th.menu_action(th.MENU_SMOOTH), "smooth")
+
     def test_clip_menu_items(self):
         items = th.menu_items("1.0", "x", None, clip_on=False, clip_line="Clipboard: off")
         ids = [i for i, _ in items]
@@ -404,8 +415,9 @@ class TrayMenu(unittest.TestCase):
         class Tray:
             shown = []
 
-            def update(self, version, status, side, clip_on=True, clip_line=None):
+            def update(self, version, status, side, clip_on=True, clip_line=None, smooth_on=True):
                 self.shown.append((version, status, side))
+                self.smooth = smooth_on
 
         class Loop:
             quit_called = False
@@ -416,6 +428,7 @@ class TrayMenu(unittest.TestCase):
         h = object.__new__(th.Helper)
         h.switch, h.desktop, h.tray, h.loop = Recording(), Desk(), Tray(), Loop()
         h.side, h.conf = None, os.path.join(d, "twindesk", "helper.conf")
+        h.smooth = True
         h.clip = th.ClipShare()
         h.target = ("/dev", "Twindesk PC 1", "/dev/char")
         h.last_sent = ["helper dev", "os linux", "speed 0", "screen 1920x1080", "layout us"]
@@ -425,7 +438,7 @@ class TrayMenu(unittest.TestCase):
         h = self._menu_helper()
         h._menu_action("left")
         self.assertEqual(th.load_side(h.conf), "left")
-        self.assertEqual(h.switch.sent, ["helper dev", "os linux", "speed 0", "screen 1920x1080", "pointer abs",
+        self.assertEqual(h.switch.sent, ["helper dev", "os linux", "speed 0", "screen 1920x1080", "pointer rel",
                                          "other left", "layout us"])
         self.assertEqual(h.tray.shown[-1], ("dev", "Connected: PC 1 · 1920×1080, 1 screen", "left"))
 
@@ -434,6 +447,37 @@ class TrayMenu(unittest.TestCase):
         h._menu_action("send")
         self.assertEqual(h.switch.sent, h.last_sent)
         self.assertEqual(len(h.switch.sent), 6)
+
+    def test_smooth_pointer_off_and_on_again(self):
+        h = self._menu_helper()
+        h.switch.sent = []
+        th.save_side(h.conf, "left")
+        h.side = "left"
+        h._menu_action("smooth")
+        self.assertEqual(h.switch.sent, ["helper dev", "os linux", "speed 0", "screen 1920x1080", "pointer abs",
+                                         "other left", "layout us"])
+        self.assertEqual(h.last_sent, h.switch.sent)
+        self.assertFalse(h.tray.smooth)
+        self.assertEqual(th.load_conf(h.conf), {"other": "left", "smooth_pointer": "off"})
+        self.assertFalse(th.load_smooth(h.conf))
+        h.switch.sent = []
+        h._menu_action("smooth")
+        self.assertIn("pointer rel", h.switch.sent)
+        self.assertTrue(h.tray.smooth)
+        self.assertTrue(th.load_smooth(h.conf))
+
+    def test_smooth_pointer_is_saved_while_the_switch_is_away(self):
+        h = self._menu_helper()
+        h.switch.sent = []
+        h.target = None
+        h.desktop.screens = lambda: []
+        h._menu_action("smooth")
+        self.assertEqual(h.switch.sent, [])
+        self.assertFalse(th.load_smooth(h.conf))
+        self.assertFalse(h.tray.smooth)
+
+    def test_smooth_pointer_is_on_until_turned_off(self):
+        self.assertTrue(th.load_smooth("/nonexistent/helper.conf"))
 
     def test_quit_stops_the_loop(self):
         h = self._menu_helper()

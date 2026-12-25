@@ -36,11 +36,12 @@ def desktop_size(rects):
     return (int(math.floor(x1 - x0 + 0.5)), int(math.floor(y1 - y0 + 0.5)))
 
 
-def setup_lines(os_name, rects, side=None, version=None, speed=None, layout=None):
+def setup_lines(os_name, rects, side=None, version=None, speed=None, layout=None, smooth=True):
     """The lines for the switch, in protocol order. `pointer`: a Mac gets abs with one screen (macOS
-    puts an absolute pointer on the main display only); Linux always abs (GNOME spreads it over the
-    whole desktop, two screens on the bench; X11 maps it to the whole root window; KDE not tried), and Linux's own acceleration of relative moves turns the radio's
-    uneven timing into overshoot: bench 2026-12-17, owner: "better" on two screens)."""
+    puts an absolute pointer on the main display only). Linux: rel, which the switch smooths over the
+    mouse's late reports (bench 2026-12-25, owner: "better"), unless the user turned "Smooth pointer"
+    off. Then abs: the switch places the cursor itself, unsmoothed. That avoids Linux's own
+    acceleration, which can overshoot on uneven timing (bench 2026-12-17)."""
     lines = []
     if version:
         lines.append("helper %s" % version)
@@ -53,7 +54,7 @@ def setup_lines(os_name, rects, side=None, version=None, speed=None, layout=None
         if os_name == "mac":
             lines.append("pointer rel" if len(rects) > 1 else "pointer abs")
         elif os_name == "linux":
-            lines.append("pointer abs")
+            lines.append("pointer rel" if smooth else "pointer abs")
     if side in ("left", "right"):
         lines.append("other %s" % side)
     if layout in ("us", "de"):
@@ -496,8 +497,9 @@ def xkb_query_layout(text):
 # ---- the top-bar icon's menu (pure; the D-Bus side is the Tray class) ----
 
 MENU_VERSION, MENU_STATUS, MENU_SEND, MENU_LEFT, MENU_RIGHT, MENU_QUIT = 1, 2, 4, 5, 6, 8
-MENU_CLIP, MENU_CLIPLINE = 9, 10
-_ACTIONS = {MENU_SEND: "send", MENU_LEFT: "left", MENU_RIGHT: "right", MENU_QUIT: "quit", MENU_CLIP: "clip"}
+MENU_CLIP, MENU_CLIPLINE, MENU_SMOOTH = 9, 10, 11
+_ACTIONS = {MENU_SEND: "send", MENU_LEFT: "left", MENU_RIGHT: "right", MENU_QUIT: "quit", MENU_CLIP: "clip",
+            MENU_SMOOTH: "smooth"}
 
 # Two screens, the pointer crossing between them (helper/icon/menubar.svg, padded square). Drawn in
 # the panel's text colour: KDE swaps the ColorScheme-Text colour for its own; GNOME's top bar is dark
@@ -528,7 +530,7 @@ def status_text(switch_name, rects):
     return "Connected: %s · %d×%d, %s" % (pc_label(switch_name), w, h, count)
 
 
-def menu_items(version, status, side, clip_on=True, clip_line=None):
+def menu_items(version, status, side, clip_on=True, clip_line=None, smooth_on=True):
     """The menu, top to bottom: [(id, dbusmenu properties)]."""
     def radio(label, on):
         return {"label": label, "toggle-type": "radio", "toggle-state": 1 if on else 0}
@@ -539,6 +541,7 @@ def menu_items(version, status, side, clip_on=True, clip_line=None):
         (MENU_SEND, {"label": "Send setup now"}),
         (MENU_LEFT, radio("Other PC is on the left", side == "left")),
         (MENU_RIGHT, radio("Other PC is on the right", side == "right")),
+        (MENU_SMOOTH, {"label": "Smooth pointer", "toggle-type": "checkmark", "toggle-state": 1 if smooth_on else 0}),
         (MENU_CLIP, {"label": "Share clipboard", "toggle-type": "checkmark", "toggle-state": 1 if clip_on else 0}),
         (MENU_CLIPLINE, {"label": clip_line or ("Clipboard: on" if clip_on else "Clipboard: off"), "enabled": False}),
         (7, {"type": "separator"}),
@@ -574,6 +577,11 @@ def save_conf(path, conf):
     with open(path + ".new", "w", encoding="utf-8") as f:
         f.writelines("%s=%s\n" % kv for kv in conf.items())
     os.replace(path + ".new", path)
+
+
+def load_smooth(path):
+    """"Smooth pointer" in the menu: on unless the user turned it off."""
+    return load_conf(path).get("smooth_pointer", "on") != "off"
 
 
 def load_side(path):
@@ -1022,8 +1030,8 @@ class Tray:
                  "RegisterStatusNotifierItem", GLib.Variant("(s)", (self.name,)), None,
                  Gio.DBusCallFlags.NONE, 5000, None, done)
 
-    def update(self, version, status, side, clip_on=True, clip_line=None):
-        items = menu_items(version, status, side, clip_on, clip_line)
+    def update(self, version, status, side, clip_on=True, clip_line=None, smooth_on=True):
+        items = menu_items(version, status, side, clip_on, clip_line, smooth_on)
         if items == self.items:
             return
         self.items = items
@@ -1168,6 +1176,7 @@ class Helper:
         self._recheck = 0
         self.conf = conf_path()
         self.side = load_side(self.conf)
+        self.smooth = load_smooth(self.conf)
         self.tray = Tray(self._menu_action)
         self.loop = None
         self.clip = ClipShare(enabled=load_conf(self.conf).get("clipboard", "on") != "off")
@@ -1189,13 +1198,13 @@ class Helper:
 
     def lines(self):
         return setup_lines("linux", self.desktop.screens(), self.side, VERSION,
-                           self.desktop.speed(), self.desktop.layout())
+                           self.desktop.speed(), self.desktop.layout(), self.smooth)
 
     def _update_tray(self):
         if self.tray:
             name = self.target[1] if self.target else None
             self.tray.update(VERSION, status_text(name, self.desktop.screens()), self.side,
-                             clip_on=self.clip.enabled, clip_line=self.clip.status())
+                             clip_on=self.clip.enabled, clip_line=self.clip.status(), smooth_on=self.smooth)
 
     def _menu_action(self, action):
         """A click in the top-bar menu (on the main loop)."""
@@ -1213,6 +1222,12 @@ class Helper:
             log("share clipboard %s" % conf["clipboard"])
             self._update_tray()
             return False
+        if action == "smooth":
+            self.smooth = not self.smooth
+            conf = load_conf(self.conf)
+            conf["smooth_pointer"] = "on" if self.smooth else "off"
+            save_conf(self.conf, conf)
+            log("smooth pointer %s" % conf["smooth_pointer"])
         if action in ("left", "right"):
             self.side = action
             save_side(self.conf, action)

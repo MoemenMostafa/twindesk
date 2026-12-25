@@ -52,7 +52,7 @@ on the link the PC already has to "Twindesk PC n", **without response**, in this
 | `os mac\|linux\|win` | always | OS profile; same OS again keeps its speed |
 | `speed <v>` | when the OS setting can be read and pointer acceleration is on (Mac: 0..3, `com.apple.mouse.scaling`, skipped when < 0; Linux: -1..1, skipped with the flat profile; Windows: pointer-speed multiplier, slider 10 of 20 = 1.0, skipped when "Enhance pointer precision" is off) — the switch's curves all accelerate (builder's call) | curve speed; same value again does nothing |
 | `screen <w>x<h>` | when at least one screen is known: the bounding box of all of them, in the units the cursor moves in (Mac points, Linux logical px, Windows physical px) | desktop size; same again does nothing |
-| `pointer rel\|abs` | Mac: rel with more than one screen, abs with one. Linux: always abs (its own acceleration turned the radio's uneven timing into overshoot; GNOME spreads an absolute pointer over the whole desktop, two screens on the bench; KDE not tried) | pointer mode; same again does nothing |
+| `pointer rel\|abs` | Mac: rel with more than one screen, abs with one. Linux: rel, smoothed by the switch over the mouse's late reports (bench 2026-12-25, owner: "better"), or abs when "Smooth pointer" is off in the menu (saved as `smooth_pointer=off`; abs avoids overshoot from Linux's own acceleration, and GNOME spreads it over the whole desktop; KDE not tried) | pointer mode; same again does nothing |
 | `other left\|right` | only when the user set it in the helper | side; same again does nothing |
 | `layout us\|de` | when the layout is US or German | layout for typing; same again does nothing |
 
