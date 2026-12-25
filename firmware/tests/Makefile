@@ -2,11 +2,12 @@ CFLAGS ?= -std=c11 -Wall -Wextra -Werror -O1 -g -fsanitize=address,undefined
 SRC = test_main.c ../common/km_proto.c ../common/hid_parser.c ../rp2040-a/src/km_core.c
 INC = -I../common -I../rp2040-a/src
 
-run: test_km test_curves test_track test_led test_bridge test_keymap test_debounce test_setup_os test_clip test_cliphub test_cliptype
+run: test_km test_curves test_track test_led test_devwatch test_bridge test_keymap test_debounce test_setup_os test_clip test_cliphub test_cliptype
 	./test_km
 	./test_curves
 	./test_track
 	./test_led
+	./test_devwatch
 	./test_bridge
 	./test_keymap
 	./test_debounce
@@ -23,6 +24,9 @@ test_track: test_track.c ../esp32-revd/main/ptr_track.c ../esp32-revd/main/ptr_t
 
 test_led: test_led.c ../esp32-revd/main/status_led.c ../esp32-revd/main/status_led.h
 	$(CC) $(CFLAGS) -I../esp32-revd/main -o $@ test_led.c ../esp32-revd/main/status_led.c
+
+test_devwatch: test_devwatch.c ../esp32-revd/main/dev_watch.c ../esp32-revd/main/dev_watch.h
+	$(CC) $(CFLAGS) -I../esp32-revd/main -o $@ test_devwatch.c ../esp32-revd/main/dev_watch.c
 
 test_bridge: test_bridge.c ../c3-revd/main/bridge_esc.c ../c3-revd/main/bridge_esc.h
 	$(CC) $(CFLAGS) -I../c3-revd/main -o $@ test_bridge.c ../c3-revd/main/bridge_esc.c
@@ -49,6 +53,6 @@ test_km: $(SRC) ../common/*.h ../rp2040-a/src/km_core.h
 	$(CC) $(CFLAGS) $(INC) -o $@ $(SRC) -lm
 
 clean:
-	rm -f test_km test_curves test_track test_led test_bridge test_keymap test_debounce test_setup_os test_clip test_cliphub test_cliptype
+	rm -f test_km test_curves test_track test_led test_devwatch test_bridge test_keymap test_debounce test_setup_os test_clip test_cliphub test_cliptype
 
 .PHONY: run clean

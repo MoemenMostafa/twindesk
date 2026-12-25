@@ -20,6 +20,7 @@
 #include "freertos/task.h"
 #include "bt_gap.h"
 #include "bt_hid.h"
+#include "dev_watch.h"
 #include "devices.h"
 #include "hogp.h"
 #if CONFIG_KM_PCS_VIA_C3
@@ -225,7 +226,7 @@ static void help(void) {
            "  r       relative square      w  scroll wheel\n"
            "  v       volume up (media key)\n"
            "  q / Q   rate test at 10 ms / 7.5 ms -> 8 ms\n"
-           "  s       status               f  forget all PCs (then re-pair)\n"
+           "  s       status + devices     f  forget all PCs (then re-pair)\n"
            "  p       list paired PCs      d<n> forget paired PC n\n"
            "  X<n>    forget keyboard/mouse slot n\n"
            "  Per PC (n = 1 or 2, default the active PC; kept across restarts):\n"
@@ -269,7 +270,7 @@ static void console_task(void *arg) {
         case 'v': hogp_consumer(s_active, 0xE9); ms(20); hogp_consumer(s_active, 0); break;
         case 'q': rate_test(10); break;
         case 'Q': rate_test(8); break;
-        case 's': hogp_status(); break;
+        case 's': hogp_status(); dev_watch_print(); break;
         case 'u': km_glue_open_setup(); break;  // same as Right Ctrl + S
         case 'm': case '+': case '-': case 'a': case 'z': {
             char l[2] = {(char)c, 0};

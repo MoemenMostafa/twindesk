@@ -305,8 +305,9 @@ the carrier. Its console input is ignored there, and the case has no opening for
 2. Watch and smell for 10 seconds. If anything gets hot, smokes or the computer warns about USB
    power, unplug at once and go back to [section 5](#5-multimeter-checks-before-you-plug-in-the-boards).
 3. The DevKit's red power LED should be on.
-4. The carrier's green and blue LEDs stay **off** for now. They only light when a PC is connected,
-   or blink during pairing. This is normal.
+4. The carrier's green and blue LEDs: if the firmware is already on both boards, they blink together
+   for about 10 seconds (looking for a keyboard or mouse), then each blinks slowly, because no PC is
+   connected yet. Without firmware they stay off. Both are normal.
 5. Measure the voltages below. Lift the assembly and probe the solder joints on the bottom.
 
 | Measure | Red probe | Black probe | Expect | Bench result 2026-12-15 |
@@ -532,7 +533,8 @@ The hardware is done. Pair your keyboard, mouse and both PCs, and set up your de
 | esptool "Failed to connect" in Way B | ESP32 not in its bootloader, or the port is busy | Close the terminal. Press Enter, then `~boot` + Enter at the start of a line. Use `--before no_reset` and `--baud 115200`. |
 | esptool stops with "The chip stopped responding" or a checksum error | Old C3 firmware without the bridge buffer fix, or a higher baud rate | Re-flash the C3 with the current `twindesk-c3.bin` (step 1), keep `--baud 115200`. |
 | One LED never lights during pairing | LED in backwards, or a bad joint | Check its flat side faces right. Do check 16 or 17 in [section 5](#5-multimeter-checks-before-you-plug-in-the-boards). |
-| LEDs off in normal use | No PC connected yet | Normal. They light once a PC is paired and connected ([user guide](user-guide.md)). |
+| Both LEDs blink slowly | No PC connected yet | Normal. A PC's light stops blinking once that PC is paired and connected ([user guide](user-guide.md)). |
+| Both LEDs stay off after start-up, with firmware on both boards | The two boards are not talking | Open the console: "C3 link LOST" confirms it. Check R3 and R4 and their joints, as in the two console rows above. |
 | The cover does not close | Something too tall | Seat the LEDs and SW1 flat, push the dev boards fully down, trim long leads. |
 | Garbled console with two cables in | The DevKit's micro-USB is also plugged in | Use only the C3-Zero's USB-C. |
 
