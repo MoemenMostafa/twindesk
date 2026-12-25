@@ -332,12 +332,17 @@ On Linux:
 | Twindesk (version) | yes | yes | Shows the helper's version. |
 | Update to (version) | yes | | Shows when a newer helper is out. Click it to update. |
 | Status line | yes | yes | For example "Connected: PC 1 · 1920×1080, 1 screen", or "Looking for the switch…". |
+| Mouse signal, Keyboard signal | yes | yes | How well the switch hears your mouse and keyboard: "good", or "weak, move the switch closer". Hidden while the device sleeps, or when the switch's own software is too old to tell. |
 | Open Bluetooth settings… | yes | | Shows when the Mac has not allowed Bluetooth for Twindesk. |
 | Send setup now | yes | yes | Sends everything to the switch again. |
 | Other PC is on the left / right | yes | yes | Tells the switch where the other PC's screen is. |
 | Smooth pointer | | yes | On: the switch smooths the pointer's movement. Off: it places the pointer directly. Try the other one if the pointer feels jumpy or overshoots. The pointer may jump to a screen edge once when you change it. |
 | Start at login | yes | | Turns the start at login on or off. |
 | Quit Twindesk | yes | yes | Stops the helper. |
+
+If the mouse's signal stays weak for 5 minutes and its movement arrives late, the helper also shows a
+notification, at most once a day. Put the switch near the mouse and keyboard, in the open: not behind a
+PC, a screen or anything made of metal. On a Mac, allow notifications for Twindesk when macOS asks.
 
 Pick the side on one PC only, or make both agree. PC 1 saying "Other PC is on the right" is the same as
 PC 2 saying "Other PC is on the left".
@@ -691,7 +696,8 @@ that Mac to turn the swap off for all keyboards there.
 
 - The console command `m` shows how evenly the mouse reports arrive. "slow:" lines in the log mean
   reports arrived late from the mouse.
-- Change the mouse's batteries and move it closer to the switch.
+- Change the mouse's batteries and move it closer to the switch. The helper's menu shows whether the
+  mouse's signal is good or weak.
 
 ## Forgetting pairings and factory reset
 
