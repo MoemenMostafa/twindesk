@@ -3,6 +3,7 @@ import AppKit
 import Carbon
 import Foundation
 import ServiceManagement
+import UserNotifications
 
 @main
 enum TwindeskApp {
@@ -40,7 +41,7 @@ func quitOtherCopies() {
     }
 }
 
-final class MenuController: NSObject {
+final class MenuController: NSObject, UNUserNotificationCenterDelegate {
     private let link = SwitchLink()
     private let defaults = UserDefaults.standard
     private var statusItem: NSStatusItem?
@@ -56,6 +57,11 @@ final class MenuController: NSObject {
     private lazy var share = ClipShare(enabled: defaults.object(forKey: "shareClipboard") as? Bool ?? true)
     private var pasteTimer: Timer?
     private var lastChange = NSPasteboard.general.changeCount
+    private let mouseLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    private let kbdLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+    /// The keyboard's and mouse's signal at the switch; the last notification's time is saved as "signalWarned".
+    private lazy var signal = SignalWatch(warned: defaults.double(forKey: "signalWarned"))
+    private var signalAt = Date.distantPast  // the last signal packet
     private let quitItem = NSMenuItem(title: "Quit Twindesk", action: nil, keyEquivalent: "q")
     /// "Update to x.y.z", shown once a newer release is out. One click runs the installer, which quits
     /// this copy, puts the new one in place and opens it. Never automatic: an ad-hoc signed app that
@@ -122,7 +128,8 @@ final class MenuController: NSObject {
         // Each time, read the tracking speed and keyboard layout again: changed, the full set goes.
         helloTimer = Timer.scheduledTimer(withTimeInterval: 30, repeats: true) { [weak self] _ in
             guard let self = self, case .connected = self.link.state else { return }
-            if !self.sendScreens(force: false) {
+            if Date().timeIntervalSince(self.signalAt) > signalStale { self.signal.reset() }
+            if !self.sendScreens(force: false) {  // draws the menu again, too
                 self.sayHello()
             }
         }
@@ -147,6 +154,11 @@ final class MenuController: NSObject {
         add(updateItem, #selector(installUpdate), to: menu)
         statusLine.isEnabled = false
         menu.addItem(statusLine)
+        for line in [mouseLine, kbdLine] {
+            line.isEnabled = false
+            line.isHidden = true
+            menu.addItem(line)
+        }
         add(settingsItem, #selector(openBluetoothSettings), to: menu)
         menu.addItem(NSMenuItem.separator())
         add(sendItem, #selector(sendNow), to: menu)
@@ -189,6 +201,10 @@ final class MenuController: NSObject {
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         clipItem.state = share.enabled ? .on : .off
         clipLine.title = share.status()
+        for (item, line) in [(mouseLine, signal.mouseLine), (kbdLine, signal.kbdLine)] {
+            item.title = line ?? ""
+            item.isHidden = line == nil
+        }
     }
 
     @objc private func openBluetoothSettings() {
@@ -327,6 +343,10 @@ final class MenuController: NSObject {
     }
 
     private func clipPacket(_ data: Data) {
+        if let reading = parseSignal(data) {
+            signalPacket(reading)
+            return
+        }
         guard let text = share.onPacket(data) else { return }
         let pb = NSPasteboard.general
         pb.clearContents()
@@ -335,9 +355,46 @@ final class MenuController: NSObject {
         updateMenu()
     }
 
+    // MARK: signal
+
+    private func signalPacket(_ reading: SignalReading) {
+        signalAt = Date()
+        if signal.feed(reading, now: signalAt.timeIntervalSince1970) {
+            defaults.set(signal.warned, forKey: "signalWarned")
+            notify(signalText)
+        }
+        updateMenu()
+    }
+
+    /// A notification. macOS asks the user for permission the first time; refused: only the menu line tells.
+    private func notify(_ text: String) {
+        twindeskLog("notification: \(text)")
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        center.requestAuthorization(options: [.alert]) { allowed, error in
+            guard allowed else {
+                twindeskLog("notification not shown: \(error?.localizedDescription ?? "not allowed")")
+                return
+            }
+            let content = UNMutableNotificationContent()
+            content.title = "Twindesk"
+            content.body = text
+            center.add(UNNotificationRequest(identifier: "signal", content: content, trigger: nil)) { error in
+                if let error = error { twindeskLog("notification not shown: \(error.localizedDescription)") }
+            }
+        }
+    }
+
+    /// Show it also while Twindesk is the active app (its menu was just used).
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) {
+        done([.banner, .list])
+    }
+
     // MARK: sending
 
     private func linkChanged(_ state: LinkState) {
+        signal.reset()
         lastSent = nil  // a new connection (or none): send again once connected
         if case .connected = state {} else { share.onDisconnect() }
         if case .connected = state {

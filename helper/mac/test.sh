@@ -18,3 +18,10 @@ cp Tests/ClipboardTests.swift "$tmp/clip/main.swift"
 swiftc -O -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
   Sources/Clipboard.swift "$tmp/clip/main.swift" -o "$tmp/clip-tests"
 "$tmp/clip-tests" "$(cd .. && pwd)/clip-cases.txt"
+
+# The weak-signal warning's pure part, against ../signal-cases.txt (as the Linux helper and the firmware)
+mkdir -p "$tmp/signal"
+cp Tests/SignalTests.swift "$tmp/signal/main.swift"
+swiftc -O -sdk "$(xcrun --sdk macosx --show-sdk-path)" \
+  Sources/Signal.swift "$tmp/signal/main.swift" -o "$tmp/signal-tests"
+"$tmp/signal-tests" "$(cd .. && pwd)/signal-cases.txt"
