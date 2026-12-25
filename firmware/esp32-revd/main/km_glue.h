@@ -14,4 +14,5 @@ bool km_glue_cmd(const char *line);  // per-PC profile, speed, screen, wheel (ma
 void km_glue_setup(int pc, const char *line);  // a line from the setup page or Mac helper: os, screen, other, speed, helper
 void km_glue_pc_down(int pc);                  // that PC's link dropped (pclink)
 void km_glue_print(void);            // per-PC setup and mouse report gaps
+void km_glue_signal_print(void);     // the last minute's keyboard and mouse signal
 void km_glue_open_setup(void);       // Right Ctrl + S: type the setup page address into the active PC

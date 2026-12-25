@@ -11,6 +11,7 @@ import math
 import os
 import re
 import sys
+import time
 
 VERSION = "dev"  # set by the release build
 RELEASES = "https://github.com/MoemenMostafa/edge-km-setup/releases"
@@ -498,6 +499,7 @@ def xkb_query_layout(text):
 
 MENU_VERSION, MENU_STATUS, MENU_SEND, MENU_LEFT, MENU_RIGHT, MENU_QUIT = 1, 2, 4, 5, 6, 8
 MENU_CLIP, MENU_CLIPLINE, MENU_SMOOTH = 9, 10, 11
+MENU_SIGNAL = (12, 13)  # mouse, keyboard
 _ACTIONS = {MENU_SEND: "send", MENU_LEFT: "left", MENU_RIGHT: "right", MENU_QUIT: "quit", MENU_CLIP: "clip",
             MENU_SMOOTH: "smooth"}
 
@@ -530,13 +532,14 @@ def status_text(switch_name, rects):
     return "Connected: %s · %d×%d, %s" % (pc_label(switch_name), w, h, count)
 
 
-def menu_items(version, status, side, clip_on=True, clip_line=None, smooth_on=True):
-    """The menu, top to bottom: [(id, dbusmenu properties)]."""
+def menu_items(version, status, side, clip_on=True, clip_line=None, smooth_on=True, signal_lines=()):
+    """The menu, top to bottom: [(id, dbusmenu properties)]. signal_lines: mouse, keyboard; None hides one."""
     def radio(label, on):
         return {"label": label, "toggle-type": "radio", "toggle-state": 1 if on else 0}
     return [
         (MENU_VERSION, {"label": "Twindesk %s" % version, "enabled": False}),
         (MENU_STATUS, {"label": status, "enabled": False}),
+        *((i, {"label": line, "enabled": False}) for i, line in zip(MENU_SIGNAL, signal_lines) if line),
         (3, {"type": "separator"}),
         (MENU_SEND, {"label": "Send setup now"}),
         (MENU_LEFT, radio("Other PC is on the left", side == "left")),
@@ -594,6 +597,105 @@ def save_side(path, side):
     conf = load_conf(path)
     conf["other"] = side
     save_conf(path, conf)
+
+
+# ---- keyboard and mouse signal (pure; tested against ../signal-cases.txt, as the Mac's is) ----
+# Once a minute the switch sends a packet 0x03 on the clipboard characteristic (also with sharing off): how
+# far the mouse is under Bluetooth's ideal range (dB), how many of 1000 of its reports came late, and how
+# far the keyboard is. The limits are here, not in the switch: easier to update.
+
+SIGNAL_WEAK_DB = -8          # this or lower, the median of the last readings, is weak
+SIGNAL_LATE_PM = 40          # more late mouse reports per thousand than this is what a hand notices
+SIGNAL_READINGS = 5          # one a minute
+SIGNAL_QUIET_S = 24 * 3600   # at most one notification in this time
+SIGNAL_STALE_S = 150         # no packet for this long: not known any more
+SIGNAL_TEXT = "Your mouse's signal is weak. Try moving the switch closer to it."
+
+
+def parse_signal(pkt):
+    """(mouse dB, late per thousand, keyboard dB), None for what isn't known; or None: not a signal packet."""
+    import struct
+    pkt = bytes(pkt)
+    if len(pkt) < 5 or pkt[0] != 3:
+        return None
+    mouse, late, kbd = struct.unpack("<bHb", pkt[1:5])
+    return (None if mouse == 127 else mouse, None if late == 0xFFFF else late, None if kbd == 127 else kbd)
+
+
+def _median(values):
+    v = sorted(values)
+    return (v[(len(v) - 1) // 2] + v[len(v) // 2]) / 2
+
+
+class SignalWatch:
+    """The last minutes' readings: the two menu lines, and when to notify."""
+
+    def __init__(self, warned=0):
+        self.warned = warned  # unix time of the last notification
+        self.reset()
+
+    def reset(self):
+        self._mouse, self._kbd = [], []
+        self._used = []  # (dB, late) of the minutes in a row with the mouse in use on this PC
+
+    def feed(self, reading, now):
+        """One minute's reading (parse_signal); True when the user should be told now."""
+        mouse, late, kbd = reading
+        self._mouse = [] if mouse is None else (self._mouse + [mouse])[-SIGNAL_READINGS:]
+        self._kbd = [] if kbd is None else (self._kbd + [kbd])[-SIGNAL_READINGS:]
+        self._used = [] if mouse is None or late is None else (self._used + [(mouse, late)])[-SIGNAL_READINGS:]
+        if len(self._used) < SIGNAL_READINGS or abs(now - self.warned) < SIGNAL_QUIET_S:
+            return False
+        if (_median([db for db, _ in self._used]) > SIGNAL_WEAK_DB
+                or sum(pm for _, pm in self._used) <= SIGNAL_LATE_PM * SIGNAL_READINGS):
+            return False
+        self.warned = now
+        return True
+
+    @staticmethod
+    def _line(what, readings):
+        if not readings:
+            return None
+        weak = _median(readings) <= SIGNAL_WEAK_DB
+        return "%s signal: %s" % (what, "weak, move the switch closer" if weak else "good")
+
+    def mouse_line(self):
+        return self._line("Mouse", self._mouse)
+
+    def kbd_line(self):
+        return self._line("Keyboard", self._kbd)
+
+
+def read_signal_cases(path):
+    """helper/signal-cases.txt: (packet cases, watch cases) as dicts (see the file's header for the format)."""
+    def reading(t):
+        m = re.fullmatch(r"(?:m(-?\d+)(?:,(\d+))?)? ?(?:k(-?\d+))?|-", t)
+        if not m:
+            raise ValueError("bad reading: %r" % t)
+        return tuple(int(v) if v else None for v in m.groups())
+
+    packets, cases = [], []
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            p = [x.strip() for x in line.split("|")]
+            if p[0] == "packet" and len(p) == 4:
+                packets.append({"name": p[1], "packet": bytes.fromhex(p[2]),
+                                "reading": None if p[3] == "none" else reading(p[3])})
+            elif len(p) == 5:
+                cases.append({"name": p[0], "readings": [reading(x) for x in p[1].split(";")],
+                              "mouse": p[2], "kbd": p[3], "notify": int(p[4])})
+            else:
+                raise ValueError("bad signal case line: %r" % line)
+    return packets, cases
+
+
+def load_warned(path):
+    """When the last weak-signal notification was shown (unix time), from helper.conf; 0 if never."""
+    v = load_conf(path).get("signal_warned", "")
+    return int(v) if re.fullmatch(r"[0-9]+", v) else 0
 
 
 # ---- updates (the logic is pure; the network calls are passed in) ----
@@ -1030,8 +1132,8 @@ class Tray:
                  "RegisterStatusNotifierItem", GLib.Variant("(s)", (self.name,)), None,
                  Gio.DBusCallFlags.NONE, 5000, None, done)
 
-    def update(self, version, status, side, clip_on=True, clip_line=None, smooth_on=True):
-        items = menu_items(version, status, side, clip_on, clip_line, smooth_on)
+    def update(self, version, status, side, clip_on=True, clip_line=None, smooth_on=True, signal_lines=()):
+        items = menu_items(version, status, side, clip_on, clip_line, smooth_on, signal_lines)
         if items == self.items:
             return
         self.items = items
@@ -1123,6 +1225,26 @@ class Tray:
             invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)
 
 
+def notify(text):
+    """A desktop notification; without a notification service only the log has it."""
+    from gi.repository import Gio, GLib
+    log("notification: %s" % text)
+
+    def sent(bus, result):
+        try:
+            bus.call_finish(result)
+        except GLib.Error as e:
+            log("notification not shown: %s" % e.message)
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except GLib.Error as e:
+        log("notification not shown: %s" % e.message)
+        return
+    bus.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+             "Notify", GLib.Variant("(susssasa{sv}i)", ("Twindesk", 0, "input-mouse", "Twindesk", text, [], {}, -1)),
+             None, Gio.DBusCallFlags.NONE, 10000, None, sent)
+
+
 class ClipAgentProc:
     """This helper run again with --clipboard-agent, as a child: lines in, lines out."""
 
@@ -1177,6 +1299,9 @@ class Helper:
         self.conf = conf_path()
         self.side = load_side(self.conf)
         self.smooth = load_smooth(self.conf)
+        self.signal = SignalWatch(load_warned(self.conf))
+        self.notify = notify
+        self._signal_at = 0  # _now() of the last signal packet
         self.tray = Tray(self._menu_action)
         self.loop = None
         self.clip = ClipShare(enabled=load_conf(self.conf).get("clipboard", "on") != "off")
@@ -1193,7 +1318,6 @@ class Helper:
 
     @staticmethod
     def _now():
-        import time
         return time.monotonic()
 
     def lines(self):
@@ -1204,7 +1328,8 @@ class Helper:
         if self.tray:
             name = self.target[1] if self.target else None
             self.tray.update(VERSION, status_text(name, self.desktop.screens()), self.side,
-                             clip_on=self.clip.enabled, clip_line=self.clip.status(), smooth_on=self.smooth)
+                             clip_on=self.clip.enabled, clip_line=self.clip.status(), smooth_on=self.smooth,
+                             signal_lines=(self.signal.mouse_line(), self.signal.kbd_line()))
 
     def _menu_action(self, action):
         """A click in the top-bar menu (on the main loop)."""
@@ -1252,6 +1377,7 @@ class Helper:
         found = self.switch.find()
         if found != self.target:
             self.target, self.last_sent = found, None
+            self.signal.reset()
             if found:
                 log("connected to %s" % found[1])
         if not found:
@@ -1288,8 +1414,20 @@ class Helper:
                 self.last_sent = lines
         elif not self.switch.write(self.target[2], lines[0]):
             self.target = None
+        if self._now() - self._signal_at > SIGNAL_STALE_S:
+            self.signal.reset()
         self._update_tray()
         return True
+
+    def _signal_got(self, reading):
+        self._signal_at = self._now()
+        now = int(time.time())
+        if self.signal.feed(reading, now):
+            conf = load_conf(self.conf)
+            conf["signal_warned"] = str(now)
+            save_conf(self.conf, conf)
+            self.notify(SIGNAL_TEXT)
+        self._update_tray()
 
     # ---- shared clipboard ----
 
@@ -1340,6 +1478,10 @@ class Helper:
         return True
 
     def _clip_notified(self, data):
+        reading = parse_signal(data)
+        if reading:
+            self._signal_got(reading)
+            return
         text = self.clip.on_packet(data)
         if text is not None:
             log("clipboard: got %d bytes from the other PC" % len(text.encode("utf-8")))

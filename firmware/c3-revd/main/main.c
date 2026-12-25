@@ -81,6 +81,11 @@ static void on_frame(const km_frame_t *f) {
         }
         break;
     }
+    case KM_T_SIGNAL: {
+        sig_sum_t s;
+        if (sig_unpack(&s, p, f->len)) hogp_signal(&s);
+        break;
+    }
     case KM_T_PC_CMD:
         if (f->len < 1) break;
         switch (p[0]) {

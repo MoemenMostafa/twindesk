@@ -25,24 +25,25 @@ the switch about 20 cm away the signal was ideal and 1.4 % were late. (Moved bac
 - The ESP32 reads the signal of the mouse and the keyboard used last every 10 s (Classic: distance
   from the ideal range; BLE: dBm, counted from -60, not calibrated yet) and counts mouse reports.
 - Once a minute it sends the median and the share of late reports to the C3 in a new UART frame.
-- The C3 adds them to the value of the setup characteristic, which reads `PC 1` today:
-  `PC 1 m-9,52 k-5` (mouse 9 dB below, 52 per thousand late; keyboard 5 dB below). At most 22 bytes,
-  so it fits one read at the smallest MTU. Missing: the part is left out. Under 100 reports in that
-  minute, or a PC that isn't the active one: `m-9` without the share, so only the PC in use can notify.
-- The helper reads it once a minute. The limits live in the helper, which is easier to update than
-  the switch. Linux and Mac share one file of test cases.
+- The C3 sends each PC's helper a 5-byte packet, type `0x03`, on the clipboard characteristic, when the
+  link has a quiet moment: mouse dB, late per thousand, keyboard dB. Not known (asleep, under 100
+  reports that minute): a marker. The PC not in use gets no share, so only the PC in use can notify.
+- The helpers already listen there, also with clipboard sharing off, and older helpers skip packet types
+  they don't know. The limits live in the helper, which is easier to update than the switch. The
+  firmware, Linux and Mac share one file of test cases, `helper/signal-cases.txt`.
 
 ## Approaches
 
 | Way | Trade-off |
 |---|---|
-| **Read the existing characteristic (picked)** | No change to the GATT table, so no PC has to refresh what it saved |
-| A new service with notifications | Instant, but every PC re-reads the table; that went wrong with the clipboard |
-| Over the clipboard channel | Stops when the clipboard is off, and mixes two things in one protocol |
+| **On the clipboard characteristic (built)** | Nobody waits for an answer, no change to the GATT table; two things share one channel |
+| Read the setup characteristic (picked first) | The helpers may ask nothing that needs an answer: if the switch drops it, the PC ends the whole link 30 s later (helper spec, "never"). Found while building, 2026-12-25 |
+| A new service with notifications | Clean, but every PC re-reads the table; that went wrong with the clipboard |
 
 ## Limits and non-goals
 
-- An old helper never reads the value; a new helper with old firmware gets `PC 1` and shows nothing.
+- A new helper with old firmware gets no packet and shows nothing. No packet for 150 s: lines hidden.
+- The one-chip build has no clipboard characteristic, so no signal lines.
 - The HID report map and the GATT table stay as they are.
 - Not now: the setup page, Windows, history, a threshold setting.
 - Failure would be a warning that nags someone whose mouse feels fine: hence both conditions.

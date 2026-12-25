@@ -294,6 +294,10 @@ static volatile int s_smooth_ms = 20;  // bridges most late mouse reports; 12 le
 static host_t s_host[HOGP_HOSTS];
 #if HOGP_CLIP
 static clip_hub_t s_clip;  // under s_lock
+// The keyboard's and mouse's signal for each PC's helper (signal_stat.h), on the clipboard characteristic:
+// a notification, so nobody waits for an answer (a read the switch failed to answer would end the link).
+static uint8_t s_sig_pkt[HOGP_HOSTS][SIG_PACKET];  // under s_lock
+static bool s_sig_due[HOGP_HOSTS];                 // under s_lock
 static SemaphoreHandle_t s_type_lock;  // Right Ctrl + V (see type_task)
 static clip_type_t s_type;             // under s_type_lock
 static volatile bool s_typing;
@@ -1007,6 +1011,7 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
             memcpy(gone, s_host[i].bda, 6);
 #if HOGP_CLIP
             clip_hub_disconnect(&s_clip, i);
+            s_sig_due[i] = false;
 #endif
         }
         xSemaphoreGive(s_lock);
@@ -1162,6 +1167,19 @@ static bool notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t le
     }
     xSemaphoreGive(s_lock);
     return err == ESP_OK;
+}
+
+void hogp_signal(const sig_sum_t *s) {
+#if HOGP_CLIP
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    for (int i = 0; i < HOGP_HOSTS; i++) {
+        sig_packet(s_sig_pkt[i], i, s);
+        s_sig_due[i] = true;
+    }
+    xSemaphoreGive(s_lock);
+#else
+    (void)s;  // one chip: no clipboard channel to send it on
+#endif
 }
 
 bool pclink_status_seen(void) { return true; }
@@ -1471,15 +1489,31 @@ static void db_tell(int i) {
     if (e == ESP_OK) db_mark(i);
 }
 
+// Room for something that can wait (under s_lock). Ask only with a packet due: queue_free feeds the pointer pacing.
+static bool link_idle(host_t *h) {
+    return h->used && h->enc && !h->congested &&
+           esp_timer_get_time() - h->input_us > CLIP_HOLD_US && !h->abs_pending && h->push_left == 0 &&
+           !(s_smooth_ms > 0 && h->rel_mode && (h->rel_x != h->rel_sent_x || h->rel_y != h->rel_sent_y)) &&
+           queue_empty(h);
+}
+
+static void signal_pump(int i) {
+    uint8_t p[SIG_PACKET];
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    bool go = s_sig_due[i] && s_clip.s[i].sub && link_idle(&s_host[i]);
+    if (go) {
+        memcpy(p, s_sig_pkt[i], sizeof(p));
+        s_sig_due[i] = false;  // refused: the next one is a minute away
+    }
+    xSemaphoreGive(s_lock);
+    if (go) notify_h(i, clip_h[C_VAL], p, sizeof(p));
+}
+
 static void clip_pump(int i) {
     uint8_t buf[64];
     xSemaphoreTake(s_lock, portMAX_DELAY);
     host_t *h = &s_host[i];
-    // a text due first: the link's room is only looked at then (queue_free feeds the pointer pacing)
-    bool idle = s_clip.s[i].tx.active && h->used && h->enc && !h->congested &&
-                esp_timer_get_time() - h->input_us > CLIP_HOLD_US && !h->abs_pending && h->push_left == 0 &&
-                !(s_smooth_ms > 0 && h->rel_mode && (h->rel_x != h->rel_sent_x || h->rel_y != h->rel_sent_y)) &&
-                queue_empty(h);
+    bool idle = s_clip.s[i].tx.active && link_idle(h);
     uint16_t max = h->mtu > 3 ? (uint16_t)(h->mtu - 3) : 20;
     if (max > sizeof(clip_val)) max = sizeof(clip_val);
     uint16_t n = idle ? clip_hub_peek(&s_clip, i, buf, max) : 0;
@@ -1524,6 +1558,7 @@ static void abs_task(void *arg) {
 #if HOGP_CLIP
             db_tell(i);
             clip_pump(i);
+            signal_pump(i);
 #endif
         }
     }

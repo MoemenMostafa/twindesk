@@ -10,6 +10,10 @@
 
 **Spec:** docs/design-notes/specs/2026-12-25-signal-warning-design.md
 
+> **Changed while building (2026-12-25):** the reading goes out as a notification on the clipboard
+> characteristic, not as an answer to a read (see the spec, Approaches). Where a step below says value,
+> `sig_value`, `Switch.read` or `readSignal`, read: the 5-byte packet, `sig_packet`, `parse_signal(packet)`.
+
 ## Global Constraints
 
 - The HID report map and the GATT table do not change.
