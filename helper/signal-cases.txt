@@ -19,18 +19,18 @@ packet | a clipboard start | 01010f004e7e5110 | none
 packet | a clipboard part | 0201000068656c6c6f | none
 #
 # name | readings, one a minute, joined by ; | mouse line at the end | keyboard line | notify after reading
-# line: good, weak, or - (hidden). notify: the reading's number, from 1; 0 = never.
-both good | m0,14 k-5 | good | good | 0
-the other PC in use | m-3 k0 | good | good | 0
-mouse asleep | k-5 | - | good | 0
-keyboard asleep | m-2 | good | - | 0
-7 below is good | m-7 k-7 | good | good | 0
-8 below is weak | m-8 k-8 | weak | weak | 0
+# line: good, weak, or - (hidden: not known, or fewer than three readings). notify: the reading's number, from 1; 0 = never.
+both good | m0,14 k-5;m0,14 k-5;m0,14 k-5 | good | good | 0
+the other PC in use | m-3 k0;m-3 k0;m-3 k0 | good | good | 0
+mouse asleep | k-5;k-5;k-5 | - | good | 0
+keyboard asleep | m-2;m-2;m-2 | good | - | 0
+7 below is good | m-7 k-7;m-7 k-7;m-7 k-7 | good | good | 0
+8 below is weak | m-8 k-8;m-8 k-8;m-8 k-8 | weak | weak | 0
 the median counts, not one dip | m-2 k-2;m-20 k-20;m-3 k-3 | good | good | 0
-two readings: between them | m-7;m-9 | weak | - | 0
-two readings: just under 8 | m-7;m-8 | good | - | 0
+an even number: between the middle two | m-7;m-7;m-9;m-9 | weak | - | 0
+an even number: just under 8 | m-7;m-7;m-8;m-8 | good | - | 0
 only the last five count | m-20;m-20;m-20;m-2;m-2;m-2 | good | - | 0
-gone for a minute starts again | m-20 k-20;m-20 k-20;-;m-2 k-2 | good | good | 0
+gone for a minute starts again | m-20 k-20;m-20 k-20;m-20 k-20;-;m-2 k-2;m-2 k-2 | - | - | 0
 weak and late for 5 minutes | m-9,52;m-9,52;m-9,52;m-9,52;m-9,52 | weak | - | 5
 4 minutes are too short | m-9,52;m-9,52;m-9,52;m-9,52 | weak | - | 0
 once, not every minute | m-9,52;m-9,52;m-9,52;m-9,52;m-9,52;m-9,52;m-9,52 | weak | - | 5
@@ -41,3 +41,5 @@ a minute without use starts again | m-9,52;m-9,52;m-9,52;m-9;m-9,52;m-9,52;m-9,5
 a weak keyboard never notifies | k-20;k-20;k-20;k-20;k-20;k-20 | - | weak | 0
 the median decides, not the last minute | m-7,52;m-7,52;m-7,52;m-7,52;m-20,52 | good | - | 0
 one good minute at the end still warns | m-12,52;m-12,52;m-12,52;m-12,52;m-2,52 | weak | - | 5
+two readings are too few to say | m-20 k-20;m-20 k-20 | - | - | 0
+the third shows the line | m-20 k-20;m-20 k-20;m-2 k-2 | weak | weak | 0

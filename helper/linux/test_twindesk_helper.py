@@ -205,7 +205,8 @@ class Signal(unittest.TestCase):
 
     def test_no_packet_for_a_while_hides_the_lines(self):
         h = self._helper()
-        h._clip_notified(self.BAD_PACKET)
+        for _ in range(3):
+            h._clip_notified(self.BAD_PACKET)
         h.now += 120
         h.tick()
         self.assertIsNotNone(h.tray_lines[-1][0])
@@ -222,13 +223,15 @@ class Signal(unittest.TestCase):
             told.append(len(h.told))
             h.target = None  # as _bt_changed does when any device connects or leaves
             h.check()
-            self.assertIsNotNone(h.tray_lines[-1][0])
+        self.assertIsNotNone(h.tray_lines[-1][0])
         self.assertEqual(told, [0, 0, 0, 0, 1])
 
     def test_another_switch_starts_again(self):
         h = self._helper()
         h.check()
-        h._clip_notified(self.BAD_PACKET)
+        for _ in range(3):
+            h._clip_notified(self.BAD_PACKET)
+        self.assertIsNotNone(h.tray_lines[-1][0])
         h.switch.found = ("/dev2", "Twindesk PC 1", "/dev2/char")
         h.check()
         self.assertEqual(h.tray_lines[-1], (None, None))
@@ -244,7 +247,9 @@ class Signal(unittest.TestCase):
     def test_a_new_connection_starts_again(self):
         h = self._helper()
         h.check()
-        h._clip_notified(self.BAD_PACKET)
+        for _ in range(3):
+            h._clip_notified(self.BAD_PACKET)
+        self.assertIsNotNone(h.tray_lines[-1][0])
         h.switch.found = None
         h.check()
         self.assertEqual(h.tray_lines[-1], (None, None))

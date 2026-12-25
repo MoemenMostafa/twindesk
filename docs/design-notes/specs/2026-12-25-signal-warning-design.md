@@ -14,7 +14,8 @@ the switch about 20 cm away the signal was ideal and 1.4 % were late. (Moved bac
 
 ## When
 
-- **Weak:** the median of the last 5 one-minute readings is 8 dB or more below the ideal range.
+- **Weak:** the median of the last 5 one-minute readings is 8 dB or more below the ideal range. The menu
+  lines appear from the third reading on.
 - **Notification:** 5 one-minute readings in a row, each with the mouse in use, the signal weak as
   above, and more than 4 % of all their reports late (24 ms or more after the one before).
 - The keyboard gets the menu line only: the switch can't tell a late key press from a slow typist.
@@ -48,3 +49,13 @@ the switch about 20 cm away the signal was ideal and 1.4 % were late. (Moved bac
 - Not now: the setup page, Windows, history, a threshold setting.
 - Failure would be a warning that nags someone whose mouse feels fine: hence both conditions.
 - No release before the limits are checked on the real PCB.
+
+## Bench, 2026-12-25 (breadboard, both chips flashed app-only)
+
+- PC 1 and the Mac came back without pairing again; helpers 0.3.1 and 0.3.0 kept working, the clipboard
+  too, both ways. The menu on PC 1 showed what the switch's console printed.
+- Mouse 0 to -2 dB. Late reports: 2.8-3.8 % in normal use (short moves), 1.3-1.5 % while moving slowly
+  without stopping. So slow moves don't raise the share, but normal use with a good signal comes close
+  to the 4 % limit: check it again on the PCB, in normal use, not only in long moves.
+- Keyboard 0 to -10 dB within a few minutes, the switch and keyboard not moved: one reading says
+  little, hence the menu's three. It may still change between good and weak near the limit.

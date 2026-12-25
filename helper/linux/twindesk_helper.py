@@ -607,6 +607,7 @@ def save_side(path, side):
 SIGNAL_WEAK_DB = -8          # this or lower, the median of the last readings, is weak
 SIGNAL_LATE_PM = 40          # more late mouse reports per thousand than this is what a hand notices
 SIGNAL_READINGS = 5          # one a minute
+SIGNAL_LINE_READINGS = 3     # fewer say nothing in the menu: one minute can be 10 dB off the next (bench)
 SIGNAL_QUIET_S = 24 * 3600   # at most one notification in this time
 SIGNAL_STALE_S = 150         # no packet for this long: not known any more
 SIGNAL_TEXT = "Your mouse's signal is weak. Try moving the switch closer to it."
@@ -654,7 +655,7 @@ class SignalWatch:
 
     @staticmethod
     def _line(what, readings):
-        if not readings:
+        if len(readings) < SIGNAL_LINE_READINGS:
             return None
         weak = _median(readings) <= SIGNAL_WEAK_DB
         return "%s signal: %s" % (what, "weak, move the switch closer" if weak else "good")

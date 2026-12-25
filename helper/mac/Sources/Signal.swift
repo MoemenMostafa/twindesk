@@ -6,6 +6,7 @@ import Foundation
 let signalWeakDB = -8.0                       // this or lower, the median of the last readings, is weak
 let signalLatePM = 40                         // more late mouse reports per thousand than this is what a hand notices
 let signalReadings = 5                        // one a minute
+let signalLineReadings = 3                    // fewer say nothing in the menu: one minute can be 10 dB off the next (bench)
 let signalQuiet: TimeInterval = 24 * 3600     // at most one notification in this time
 let signalStale: TimeInterval = 150           // no packet for this long: not known any more
 let signalText = "Your mouse's signal is weak. Try moving the switch closer to it."
@@ -67,7 +68,7 @@ final class SignalWatch {
     }
 
     private func line(_ what: String, _ readings: [Int]) -> String? {
-        if readings.isEmpty { return nil }
+        if readings.count < signalLineReadings { return nil }
         return "\(what) signal: " + (median(readings) <= signalWeakDB ? "weak, move the switch closer" : "good")
     }
 
