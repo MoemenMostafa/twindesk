@@ -78,6 +78,21 @@ picture, with a 3D view of the board and case (download it and open it in a brow
   (GitHub opens them in its 3D viewer)
 </p>
 
+## Twindesk or DeskHop?
+
+[DeskHop](https://github.com/hrvach/deskhop) by Hrvoje Čavrak is an open source switch that also moves the pointer from one computer to the other at the screen edge, with nothing installed on them. The main difference is how the box connects to your desk.
+
+| | DeskHop | Twindesk rev D |
+|---|---|---|
+| To the two PCs | USB cable to each one | Bluetooth LE to each one |
+| Keyboard and mouse | USB | Bluetooth Classic or LE |
+| Built around | Two Raspberry Pi Picos | ESP32-DevKitC and ESP32-C3-Zero |
+| Power | From the PCs | Its own USB-C cable |
+
+Take DeskHop if your keyboard and mouse are USB and you don't mind the cables, or if you need the keyboard before the system starts, because Bluetooth keyboards don't work in a PC's BIOS or disk-unlock screen. It is also the older project and its parts cost less than €15.
+
+Take Twindesk if your keyboard and mouse are Bluetooth and you don't want a cable from the box to either PC.
+
 ## Get one
 
 <p align="center">
