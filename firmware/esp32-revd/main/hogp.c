@@ -230,6 +230,7 @@ static uint16_t hid_h[H_NB], abs_h[A_NB], set_h[S_NB];
 #define IS_CLIP_CCC(h) false
 #endif
 static hogp_setup_cb_t s_setup_cb;
+static void host_smooth(int host, bool on);
 static esp_gatt_if_t s_if = ESP_GATT_IF_NONE;
 static int s_svc_started;  // BAS and DIS services started so far
 
@@ -263,6 +264,8 @@ typedef struct {
     int32_t rel_x, rel_y;            // relative moves summed up
     int32_t rel_sent_x, rel_sent_y;  // how much of them has gone out
     uint32_t rel_gen;                // bumped when the sums restart (a send in flight then doesn't count)
+    bool raw;                        // this PC's helper turned smoothing off ("smooth off"); on again
+                                     // with each connection, until its helper says so again
     bool push_ok;                    // after an absolute report: +-127 sideways pushes are the entry push
     int16_t push_left;               // entry pushes not sent yet (+ right, - left), sent as room allows
     int64_t push_t0;                 // when this entry's first push came; 0: none yet
@@ -284,7 +287,9 @@ typedef struct {
    the held reports at once: the timeline keeps the pointer moving through that, easing off, and
    never steps it back when the burst arrives (ptr_track.c). Relative moves get the same: summed
    into a position, smoothed, and sent as the difference, one report per link event.
-   Clicks, wheel and pan go out at once, at the position on screen. 0 = off (newest position only).
+   Clicks, wheel and pan go out at once, at the position on screen. 0 = off, for every PC; a helper
+   turns it off for its own PC (h->raw). Off, a relative move goes out as it comes while the link has
+   room, else summed up with the next (raw_drain): never into a full queue (see move_room), none lost.
    The absolute pointer is never smoothed: each position goes out as soon as the link has room, a
    newer one replacing one still waiting. Smoothed, a Mac on the absolute pointer moved jerkily (bench
    2026-12-16: ~1 send a second missed its link event and the next step doubled, and the timeline slowed
@@ -1057,7 +1062,10 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
             }
 #endif
             ESP_LOGI(TAG, "host %d: setup \"%s\"", pc, line);
-            if (pc >= 0 && s_setup_cb) s_setup_cb(pc, line);
+            int smooth = ptr_smooth_line(line);
+            if (smooth >= 0) {  // for this chip: the smoothing is here
+                if (pc >= 0) host_smooth(pc, smooth);
+            } else if (pc >= 0 && s_setup_cb) s_setup_cb(pc, line);
 #if HOGP_CLIP
         } else if (h == clip_h[C_VAL] && clip_h[C_VAL]) {
             if (p->write.need_rsp) {
@@ -1148,6 +1156,7 @@ static void gatts_cb(esp_gatts_cb_event_t e, esp_gatt_if_t gif, esp_ble_gatts_cb
 /* ------------------------------------------------------------------ reports */
 static bool notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t len);
 static void push_drain(int host);
+static void raw_drain(int host);
 static void notify(int host, int idx, const uint8_t *data, uint16_t len) { notify_h(host, hid_h[idx], data, len); }
 
 static bool notify_h(int host, uint16_t handle, const uint8_t *data, uint16_t len) {
@@ -1240,6 +1249,9 @@ static bool move_room(host_t *h) {
 // never merged: a click inside the wait would be lost.
 static bool abs_plain(const uint8_t *r, uint8_t buttons) { return r[0] == buttons && !r[5] && !r[6]; }
 
+// Is this PC's relative pointer smoothed? Called under s_lock.
+static bool smoothed(const host_t *h) { return s_smooth_ms > 0 && !h->raw; }
+
 static void rel_reset(host_t *h, bool absolute) {
     uint32_t starved = h->trk.starved, bridged = h->trk.bridged;  // counters run on (slow_check)
     ptr_track_reset(&h->trk, absolute);
@@ -1288,8 +1300,25 @@ static bool rel_smooth_out(host_t *h, int64_t now, uint8_t r[REL_LEN]) {
 }
 
 void hogp_smooth(int ms) {
+    xSemaphoreTake(s_lock, portMAX_DELAY);
     s_smooth_ms = ms < 0 ? 0 : ms > 60 ? 60 : ms;
+    for (int i = 0; i < HOGP_HOSTS; i++)
+        if (s_host[i].rel_mode) rel_reset(&s_host[i], false);
+    xSemaphoreGive(s_lock);
     ESP_LOGI(TAG, "smoothing %d ms%s", s_smooth_ms, s_smooth_ms ? "" : " (off)");
+}
+
+// "Smooth pointer" in the helper's menu on PC `host`. Sent on every connect: the same again does nothing.
+static void host_smooth(int host, bool on) {
+    xSemaphoreTake(s_lock, portMAX_DELAY);
+    host_t *h = &s_host[host];
+    bool change = h->used && h->raw == on;
+    if (change) {
+        h->raw = !on;
+        if (h->rel_mode) rel_reset(h, false);
+    }
+    xSemaphoreGive(s_lock);
+    if (change) ESP_LOGI(TAG, "host %d: pointer smoothing %s", host, on ? "on" : "off");
 }
 
 void hogp_abs(int host, uint8_t buttons, uint16_t x, uint16_t y, int8_t wheel, int8_t pan) {
@@ -1407,7 +1436,7 @@ static void pace_cb(void *arg) {
     int64_t now = esp_timer_get_time();
     bool rel = h->rel_mode;
     uint32_t gen = h->rel_gen;
-    bool send = s_smooth_ms > 0 && rel && rel_smooth_out(h, now, r);
+    bool send = smoothed(h) && rel && rel_smooth_out(h, now, r);
     xSemaphoreGive(s_lock);
     if (!send) return;
     if (!notify_h(i, hid_h[H_REL], r, REL_LEN)) return;  // refused: the same move goes out next time
@@ -1494,7 +1523,8 @@ static void db_tell(int i) {
 static bool link_idle(host_t *h) {
     return h->used && h->enc && !h->congested &&
            esp_timer_get_time() - h->input_us > CLIP_HOLD_US && !h->abs_pending && h->push_left == 0 &&
-           !(s_smooth_ms > 0 && h->rel_mode && ptr_track_due(&h->trk, h->rel_x, h->rel_y, h->rel_sent_x, h->rel_sent_y)) &&
+           !(h->rel_mode && (smoothed(h) ? ptr_track_due(&h->trk, h->rel_x, h->rel_y, h->rel_sent_x, h->rel_sent_y)
+                                         : h->rel_x != h->rel_sent_x || h->rel_y != h->rel_sent_y)) &&
            queue_empty(h);
 }
 
@@ -1556,6 +1586,7 @@ static void abs_task(void *arg) {
             xSemaphoreGive(s_lock);
             if (send) notify_h(i, abs_h[A_IN], r, sizeof(r));
             push_drain(i);
+            raw_drain(i);
 #if HOGP_CLIP
             db_tell(i);
             clip_pump(i);
@@ -1590,14 +1621,37 @@ static void push_drain(int host) {
     }
 }
 
+// Smoothing off: send the relative moves waiting, while the link has room (from hogp_rel and every
+// 2 ms), after the entry push. What doesn't fit yet stays in the sums and goes out as one bigger move.
+static void raw_drain(int host) {
+    for (;;) {
+        uint8_t r[REL_LEN];
+        int16_t dx = 0, dy = 0;
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        host_t *h = &s_host[host];
+        bool go = h->used && h->enc && h->rel_mode && !smoothed(h) && !h->push_left &&
+                  (h->rel_x != h->rel_sent_x || h->rel_y != h->rel_sent_y) &&
+                  !h->congested && queue_free(h) + 1 >= h->q_max &&  // move_room, not counted: waiting is normal here
+                  ptr_raw_take(&h->rel_x, &h->rel_y, &h->rel_sent_x, &h->rel_sent_y, &dx, &dy);
+        uint32_t gen = h->rel_gen;
+        if (go) rel_fill(r, h->buttons, dx, dy, 0, 0);
+        xSemaphoreGive(s_lock);
+        if (!go) return;
+        if (notify_h(host, hid_h[H_REL], r, sizeof(r))) continue;
+        xSemaphoreTake(s_lock, portMAX_DELAY);
+        if (h->rel_mode && h->rel_gen == gen) {  // refused: put back, tried again in 2 ms
+            h->rel_sent_x -= dx;
+            h->rel_sent_y -= dy;
+        }
+        xSemaphoreGive(s_lock);
+        return;
+    }
+}
+
 void hogp_rel(int host, uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel, int8_t pan) {
     if (host < 0 || host >= HOGP_HOSTS) return;
     uint8_t r[REL_LEN];
     rel_fill(r, buttons, dx, dy, wheel, pan);
-    if (s_smooth_ms <= 0) {  // off: each move goes out as it comes
-        notify(host, H_REL, r, sizeof(r));
-        return;
-    }
     int64_t now = esp_timer_get_time();
     xSemaphoreTake(s_lock, portMAX_DELAY);
     host_t *h = &s_host[host];
@@ -1625,7 +1679,7 @@ void hogp_rel(int host, uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel, int
         }
         h->rel_x += dx;
         h->rel_y += dy;
-        ptr_track_in(&h->trk, now, h->rel_x, h->rel_y);
+        if (smoothed(h)) ptr_track_in(&h->trk, now, h->rel_x, h->rel_y);
         bool now_out = buttons != h->buttons || wheel || pan;  // a click or scroll with a move: at once
         h->buttons = buttons;
         if (now_out) {
@@ -1633,9 +1687,14 @@ void hogp_rel(int host, uint8_t buttons, int8_t dx, int8_t dy, int8_t wheel, int
             direct = true;
         }
     }
+    int16_t mx, my;  // smoothing off: a click or scroll takes the moves still waiting along, so it lands where the hand is
+    if (direct && h->rel_mode && !smoothed(h) && !h->push_left &&
+        ptr_raw_take(&h->rel_x, &h->rel_y, &h->rel_sent_x, &h->rel_sent_y, &mx, &my))
+        rel_fill(r, buttons, mx, my, wheel, pan);
     xSemaphoreGive(s_lock);
     if (direct) notify(host, H_REL, r, sizeof(r));
     push_drain(host);
+    raw_drain(host);
 }
 
 void hogp_consumer(int host, uint16_t usage) {
@@ -1671,6 +1730,10 @@ void hogp_status(void) {
                (unsigned long)copy[i].merged, (unsigned long)copy[i].congestions);
         if (!copy[i].rel_mode) printf("    absolute pointer: not smoothed; TX free %d of %d\n",
                                      esp_ble_get_cur_sendable_packets_num(copy[i].conn_id), copy[i].q_max);
+        else if (s_smooth_ms <= 0 || copy[i].raw)
+            printf("    relative pointer: smoothing off (%s); TX free %d of %d\n",
+                   copy[i].raw ? "the PC's helper" : "D0",
+                   esp_ble_get_cur_sendable_packets_num(copy[i].conn_id), copy[i].q_max);
         else printf("    smoothing %d ms (relative): ran dry %lu times while moving, bridged %lu, mouse gap %.1f ms, TX free %d of %d\n",
                s_smooth_ms, (unsigned long)copy[i].trk.starved,
                (unsigned long)copy[i].trk.bridged, copy[i].trk.gap_est / 1000.0f,

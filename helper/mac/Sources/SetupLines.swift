@@ -30,12 +30,13 @@ func helperVersion(_ bundleVersion: String?) -> String {
 /// The setup lines, in order: `helper <version>` (with a version: tells the switch the helper runs here,
 /// so Right Ctrl + S doesn't type the install command again), `os mac`, `speed <v>` (the tracking
 /// speed, so the switch's estimate of the cursor keeps up with it), `screen WxH`, `pointer rel|abs`,
+/// `smooth on|off` with a relative pointer (the switch smooths only that one),
 /// `other left|right` when the user picked a side, then `layout us|de` (for what the switch types).
 /// macOS puts an absolute pointer on the main display only: with more than one screen the pointer
-/// must be relative. With one the user can have it relative too ("Smooth pointer" in the menu): the
-/// switch smooths only the relative pointer. The same cases are checked for every helper in ../cases.txt.
+/// must be relative, smoothed or not ("Smooth pointer" in the menu). With one it is relative when
+/// smoothed, else absolute. `smooth`: nil when the user never chose (see smoothOn). The same cases are checked for every helper in ../cases.txt.
 func setupLines(screens: [ScreenFrame], side: String?, version: String? = nil,
-                speed: Double? = nil, layout: String? = nil, smooth: Bool = false) -> [String] {
+                speed: Double? = nil, layout: String? = nil, smooth: Bool? = nil) -> [String] {
     var lines: [String] = []
     if let version = version, !version.isEmpty {
         lines.append("helper \(version)")
@@ -47,7 +48,13 @@ func setupLines(screens: [ScreenFrame], side: String?, version: String? = nil,
     if !screens.isEmpty {
         let size = desktopSize(screens)
         lines.append("screen \(size.w)x\(size.h)")
-        lines.append(smoothItemState(screenCount: screens.count, smooth: smooth).on ? "pointer rel" : "pointer abs")
+        let on = smoothOn(screenCount: screens.count, saved: smooth)
+        if screens.count > 1 || on {
+            lines.append("pointer rel")
+            lines.append(on ? "smooth on" : "smooth off")
+        } else {
+            lines.append("pointer abs")
+        }
     }
     if let side = side, side == "left" || side == "right" {
         lines.append("other \(side)")
@@ -58,10 +65,16 @@ func setupLines(screens: [ScreenFrame], side: String?, version: String? = nil,
     return lines
 }
 
-/// "Smooth pointer" in the menu: whether it is on, and whether the user can change it. With more than
-/// one screen it is always on; their own choice (`smooth`) counts again when one screen is left.
-func smoothItemState(screenCount: Int, smooth: Bool) -> (on: Bool, canChange: Bool) {
-    return screenCount > 1 ? (true, false) : (smooth, true)
+/// "Smooth pointer" in the menu: the user's choice (`saved`); until they make one, on with more than
+/// one screen and off with one.
+func smoothOn(screenCount: Int, saved: Bool?) -> Bool {
+    return saved ?? (screenCount > 1)
+}
+
+/// Where that choice is saved: one for a single screen, one for several. Off means something else in
+/// each (absolute, or relative and unsmoothed), so a Mac that gets docked keeps both choices.
+func smoothKey(screenCount: Int) -> String {
+    return screenCount > 1 ? "smoothPointerScreens" : "smoothPointer"
 }
 
 /// The keyboard input source in use, as a layout the switch can type with: US (and ABC, Apple's
