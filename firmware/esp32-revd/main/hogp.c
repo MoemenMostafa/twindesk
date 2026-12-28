@@ -1348,7 +1348,8 @@ extern uint8_t BTM_ReadRemoteVersion(uint8_t *bda, uint8_t *lmp_version, uint16_
 // 4 s after a PC connects. (1) Log its controller's maker (Bluetooth company ID), to learn which OS
 // each kind of PC shows, for guessing the profile later. (2) Our first ask, 7.5-11.25 ms, is outside
 // Apple's rules (HID may go down to 11.25 ms), so a Mac refuses it and stays at 15 ms; ask once more
-// within them, 11.25-15 ms. Linux and Windows took the first ask and are left alone.
+// within them, 11.25-15 ms. The owner's Mac answers with 15 ms, and it also stayed at 15 ms when asked
+// for exactly 11.25 (tried 2026-12-28). Linux and Windows took the first ask and are left alone.
 static void host_check(int i) {
     esp_bd_addr_t bda;
     uint16_t interval;
