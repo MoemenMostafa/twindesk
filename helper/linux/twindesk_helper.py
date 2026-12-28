@@ -53,7 +53,7 @@ def setup_lines(os_name, rects, side=None, version=None, speed=None, layout=None
         w, h = desktop_size(rects)
         lines.append("screen %dx%d" % (w, h))
         if os_name == "mac":
-            lines.append("pointer rel" if len(rects) > 1 else "pointer abs")
+            lines += ["pointer rel", "smooth on"] if len(rects) > 1 else ["pointer abs"]  # its menu's defaults
         elif os_name == "linux":
             lines.append("pointer rel" if smooth else "pointer abs")
     if side in ("left", "right"):
