@@ -242,6 +242,58 @@ static void rel_carry_keeps_total(void) {
     near("rel carry: back the other way", total, -100300, 0);
 }
 
+// What waits for a still pointer (the shared clipboard) asks ptr_track_due. A bridge's kept overshoot
+// goes out on top of the reports' sum, so sum and sent differ for good: seen 2026-12-28, no copy
+// reached a Mac with the relative pointer again.
+static void nothing_due_after_a_kept_overshoot(void) {
+    int32_t sent = lead_in(100 * MS, false);
+    near("due: a report is still on its way out", ptr_track_due(&k, 100, 0, sent, 0), 1, 0);
+    sent = run(102 * MS, 500 * MS, sent, NULL).last;  // the hand stopped; the bridge ran past 100
+    near("due: the overshoot was kept (sum and sent differ)", sent > 100, 1, 0);
+    near("due: nothing, once the pointer is still", ptr_track_due(&k, 100, 0, sent, 0), 0, 0);
+    in_at(502 * MS, 105);  // the hand moves on
+    near("due: the next move", ptr_track_due(&k, 105, 0, sent, 0), 1, 0);
+    sent = run(504 * MS, 900 * MS, sent, NULL).last;
+    near("due: nothing after it", ptr_track_due(&k, 105, 0, sent, 0), 0, 0);
+    // Leaving the PC in the middle of a bridge
+    sent = run(102 * MS, 138 * MS, lead_in(100 * MS, false), NULL).last;
+    ptr_track_settle(&k, T0 + 138 * MS);
+    sent = run(140 * MS, 300 * MS, sent, NULL).last;
+    near("due: nothing after leaving mid-bridge", ptr_track_due(&k, 100, 0, sent, 0), 0, 0);
+    ptr_track_reset(&k, false);
+    near("due: nothing on a fresh timeline", ptr_track_due(&k, 0, 0, 0, 0), 0, 0);
+}
+
+// Any hand: random strokes, late and bunched reports, leaving the PC at any moment. Once still, nothing
+// may be left waiting, or the shared clipboard would wait for ever.
+static void nothing_due_after_any_stroke(void) {
+    uint32_t seed = 1;
+#define RND(n) ((int)((seed = seed * 1103515245u + 12345u) >> 16) % (n))
+    int stuck = 0, kept = 0;
+    ptr_track_reset(&k, false);
+    int32_t x = 0, y = 0, sx = 0, sy = 0;
+    int64_t t = T0;
+    for (int stroke = 0; stroke < 3000; stroke++) {
+        int vx = RND(61) - 30, vy = RND(61) - 30, reports = 1 + RND(30);
+        for (int i = 0; i < reports; i++) {
+            int gap = RND(10) ? 8 + RND(5) : RND(2) ? 25 + RND(35) : 1 + RND(3);
+            for (int64_t end = t + gap * MS; t < end; t += MS) ptr_track_out(&k, t, DELAY, &sx, &sy);
+            if (!RND(15)) vx = -vx;
+            if (!RND(15)) vy = -vy;
+            x += vx;
+            y += vy;
+            ptr_track_in(&k, t, x, y);
+        }
+        for (int64_t end = t + RND(150) * MS; t < end; t += MS) ptr_track_out(&k, t, DELAY, &sx, &sy);
+        if (!RND(4)) ptr_track_settle(&k, t);
+        for (int64_t end = t + 500 * MS; t < end; t += MS) ptr_track_out(&k, t, DELAY, &sx, &sy);
+        stuck += ptr_track_due(&k, x, y, sx, sy);
+        kept += x != sx || y != sy;
+    }
+    near("due: 3000 random strokes, still waiting afterwards", stuck, 0, 0);
+    near("due: ... and overshoots were kept in them", kept > 0, 1, 0);
+}
+
 int main(void) {
     steady_follows_delayed();
     gap_keeps_moving();
@@ -258,6 +310,8 @@ int main(void) {
     settle_relative_no_takeback();
     settle_absolute_flushes();
     rel_carry_keeps_total();
+    nothing_due_after_a_kept_overshoot();
+    nothing_due_after_any_stroke();
     printf(fails ? "%d FAILED\n" : "all track checks passed\n", fails);
     return fails != 0;
 }

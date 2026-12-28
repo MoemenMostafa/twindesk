@@ -1493,7 +1493,7 @@ static void db_tell(int i) {
 static bool link_idle(host_t *h) {
     return h->used && h->enc && !h->congested &&
            esp_timer_get_time() - h->input_us > CLIP_HOLD_US && !h->abs_pending && h->push_left == 0 &&
-           !(s_smooth_ms > 0 && h->rel_mode && (h->rel_x != h->rel_sent_x || h->rel_y != h->rel_sent_y)) &&
+           !(s_smooth_ms > 0 && h->rel_mode && ptr_track_due(&h->trk, h->rel_x, h->rel_y, h->rel_sent_x, h->rel_sent_y)) &&
            queue_empty(h);
 }
 
