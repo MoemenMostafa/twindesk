@@ -1,10 +1,10 @@
 #!/bin/sh
 # Install the Twindesk helper on this Mac or Linux PC (no sudo):
-#   curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh
+#   curl -fsSL https://moemenmostafa.github.io/twindesk-setup/install.sh | sh
 # Running it again updates the helper.
 set -e
 
-RELEASE="https://github.com/MoemenMostafa/edge-km-setup/releases/latest/download"
+RELEASE="https://github.com/MoemenMostafa/twindesk-setup/releases/latest/download"
 
 # All in functions, so sh reads the whole script before running any of it (it comes through a pipe)
 

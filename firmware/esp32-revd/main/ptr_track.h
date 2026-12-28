@@ -50,6 +50,10 @@ bool ptr_track_out(ptr_track_t *k, int64_t now, int64_t delay_us, int32_t *x, in
 // bridge and no taking back (relative keeps what was already shown).
 void ptr_track_settle(ptr_track_t *k, int64_t now);
 
+// Relative: is any movement still to go out? x, y: the sum last given to ptr_track_in; sent_x, sent_y:
+// what has gone out. Not just sum against sent: a bridge's kept overshoot (off_x, off_y) went out too.
+bool ptr_track_due(const ptr_track_t *k, int32_t x, int32_t y, int32_t sent_x, int32_t sent_y);
+
 // Relative reports carry 16 bits per axis (+-32767): the next step from *sent towards target, with
 // *sent moved by it. What doesn't fit goes out on the next call.
 int16_t ptr_track_rel_step(int32_t target, int32_t *sent);

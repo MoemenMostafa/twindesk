@@ -232,7 +232,7 @@ The switch can set up a PC by itself. It types on that PC as if it were you.
 The install command is:
 
 ```sh
-curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh
+curl -fsSL https://moemenmostafa.github.io/twindesk-setup/install.sh | sh
 ```
 
 Good to know:
@@ -254,7 +254,7 @@ Good to know:
 Use the setup page on Windows, or on Linux if you do not want the helper. It does not work on a Mac:
 use the Mac helper there.
 
-Address: `https://moemenmostafa.github.io/edge-km-setup/`
+Address: `https://moemenmostafa.github.io/twindesk-setup/`
 
 1. On the PC you want to set up, press **Right Ctrl + S**. On Windows this opens the page for you.
    Otherwise open the address above in Chrome or Edge.
@@ -290,8 +290,9 @@ it up to date. There is no Windows helper yet: use the setup page there.
 - They send it again when something changes, for example when you plug in a screen.
 - Every 30 seconds they tell the switch that a helper is running. Then Right Ctrl + S knows there is
   nothing to install.
-- On a Mac with one screen, the switch places the pointer itself. With several screens, the Mac moves
-  the pointer and the switch follows it. The Mac helper chooses this for you.
+- On a Mac with one screen, the switch places the pointer itself, without smoothing. To let the Mac move
+  the pointer and the switch smooth over small gaps in the mouse's Bluetooth signal, turn **Smooth
+  pointer** on in the helper's menu. With several screens it is always on.
 - On Linux, the PC moves the pointer and the switch smooths over small gaps in the mouse's Bluetooth
   signal. To let the switch place the pointer itself, without smoothing, turn **Smooth pointer** off
   in the helper's menu.
@@ -303,7 +304,7 @@ it up to date. There is no Windows helper yet: use the setup page there.
 Use Right Ctrl + S (see above), or open a terminal on the PC and run:
 
 ```sh
-curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh
+curl -fsSL https://moemenmostafa.github.io/twindesk-setup/install.sh | sh
 ```
 
 You do not need administrator rights.
@@ -332,12 +333,17 @@ On Linux:
 | Twindesk (version) | yes | yes | Shows the helper's version. |
 | Update to (version) | yes | | Shows when a newer helper is out. Click it to update. |
 | Status line | yes | yes | For example "Connected: PC 1 · 1920×1080, 1 screen", or "Looking for the switch…". |
+| Mouse signal, Keyboard signal | yes | yes | How well the switch hears your mouse and keyboard: "good", or "weak, move the switch closer". Hidden while the device sleeps, for the first few minutes after you start using it or connect the PC, or when the switch's own software is too old to tell. |
 | Open Bluetooth settings… | yes | | Shows when the Mac has not allowed Bluetooth for Twindesk. |
 | Send setup now | yes | yes | Sends everything to the switch again. |
 | Other PC is on the left / right | yes | yes | Tells the switch where the other PC's screen is. |
-| Smooth pointer | | yes | On: the switch smooths the pointer's movement. Off: it places the pointer directly. Try the other one if the pointer feels jumpy or overshoots. The pointer may jump to a screen edge once when you change it. |
+| Smooth pointer | yes | yes | On: the switch smooths the pointer's movement. Off: it places the pointer directly. On Linux it starts on. On a Mac it starts off, and with more than one screen it is always on. Try the other one if the pointer feels jumpy or overshoots. The pointer may jump to a screen edge once when you change it. |
 | Start at login | yes | | Turns the start at login on or off. |
 | Quit Twindesk | yes | yes | Stops the helper. |
+
+If the mouse's signal stays weak for 5 minutes and its movement arrives late, the helper also shows a
+notification, at most once a day. Put the switch near the mouse and keyboard, in the open: not behind a
+PC, a screen or anything made of metal. On a Mac, allow notifications for Twindesk when macOS asks.
 
 Pick the side on one PC only, or make both agree. PC 1 saying "Other PC is on the right" is the same as
 PC 2 saying "Other PC is on the left".
@@ -691,7 +697,8 @@ that Mac to turn the swap off for all keyboards there.
 
 - The console command `m` shows how evenly the mouse reports arrive. "slow:" lines in the log mean
   reports arrived late from the mouse.
-- Change the mouse's batteries and move it closer to the switch.
+- Change the mouse's batteries and move it closer to the switch. The helper's menu shows whether the
+  mouse's signal is good or weak.
 
 ## Forgetting pairings and factory reset
 

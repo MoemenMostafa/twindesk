@@ -38,6 +38,7 @@ static void test_proto(void) {
     for (size_t i = 0; i < n; i++) got += km_decoder_push(&d, buf[i]);
     CHECK(got == 0);
     CHECK(km_encode(KM_T_REPORT, p, KM_MAX_PAYLOAD + 1, buf) == 0);
+    CHECK(km_encode(KM_T_SIGNAL, p, 5, buf) == 9 && buf[1] == 0x14);
 }
 
 /* ---------------- HID parser ---------------- */

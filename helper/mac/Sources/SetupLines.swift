@@ -32,9 +32,10 @@ func helperVersion(_ bundleVersion: String?) -> String {
 /// speed, so the switch's estimate of the cursor keeps up with it), `screen WxH`, `pointer rel|abs`,
 /// `other left|right` when the user picked a side, then `layout us|de` (for what the switch types).
 /// macOS puts an absolute pointer on the main display only: with more than one screen the pointer
-/// must be relative. The same cases are checked for every helper in ../cases.txt.
+/// must be relative. With one the user can have it relative too ("Smooth pointer" in the menu): the
+/// switch smooths only the relative pointer. The same cases are checked for every helper in ../cases.txt.
 func setupLines(screens: [ScreenFrame], side: String?, version: String? = nil,
-                speed: Double? = nil, layout: String? = nil) -> [String] {
+                speed: Double? = nil, layout: String? = nil, smooth: Bool = false) -> [String] {
     var lines: [String] = []
     if let version = version, !version.isEmpty {
         lines.append("helper \(version)")
@@ -46,7 +47,7 @@ func setupLines(screens: [ScreenFrame], side: String?, version: String? = nil,
     if !screens.isEmpty {
         let size = desktopSize(screens)
         lines.append("screen \(size.w)x\(size.h)")
-        lines.append(screens.count > 1 ? "pointer rel" : "pointer abs")
+        lines.append(smoothItemState(screenCount: screens.count, smooth: smooth).on ? "pointer rel" : "pointer abs")
     }
     if let side = side, side == "left" || side == "right" {
         lines.append("other \(side)")
@@ -55,6 +56,12 @@ func setupLines(screens: [ScreenFrame], side: String?, version: String? = nil,
         lines.append("layout \(layout)")
     }
     return lines
+}
+
+/// "Smooth pointer" in the menu: whether it is on, and whether the user can change it. With more than
+/// one screen it is always on; their own choice (`smooth`) counts again when one screen is left.
+func smoothItemState(screenCount: Int, smooth: Bool) -> (on: Bool, canChange: Bool) {
+    return screenCount > 1 ? (true, false) : (smooth, true)
 }
 
 /// The keyboard input source in use, as a layout the switch can type with: US (and ABC, Apple's

@@ -1,0 +1,45 @@
+# The weak-signal warning (spec 2026-12-25-signal-warning-design.md): the packet the switch sends a
+# helper once a minute, and what the helper makes of it. Read by the firmware's host tests (packets), the
+# Linux (Python) and the Mac (Swift) tests so they can't drift apart. Lines starting with # are comments.
+# Fields are trimmed. A reading is written "m-9,52 k-5": mouse 9 dB under the ideal range, 52 of 1000 of
+# its reports late, keyboard 5 dB under. A part that isn't known is left out; "-" = nothing known.
+#
+# packet | name | hex | reading, or none (not a signal packet)
+# hex: 03, mouse dB (signed), late per thousand (16 bit, low byte first), keyboard dB. 7f and ffff = not known.
+packet | all known | 03f73400fb | m-9,52 k-5
+packet | the other PC in use: no share | 03f7fffffb | m-9 k-5
+packet | mouse asleep | 037ffffffb | k-5
+packet | keyboard asleep | 03000e007f | m0,14
+packet | both asleep | 037fffff7f | -
+packet | the largest values | 0380e80380 | m-128,1000 k-128
+packet | bytes added later are skipped | 03f73400fb1122 | m-9,52 k-5
+packet | too short | 03f73400 | none
+packet | empty | | none
+packet | a clipboard start | 01010f004e7e5110 | none
+packet | a clipboard part | 0201000068656c6c6f | none
+#
+# name | readings, one a minute, joined by ; | mouse line at the end | keyboard line | notify after reading
+# line: good, weak, or - (hidden: not known, or fewer than three readings). notify: the reading's number, from 1; 0 = never.
+both good | m0,14 k-5;m0,14 k-5;m0,14 k-5 | good | good | 0
+the other PC in use | m-3 k0;m-3 k0;m-3 k0 | good | good | 0
+mouse asleep | k-5;k-5;k-5 | - | good | 0
+keyboard asleep | m-2;m-2;m-2 | good | - | 0
+7 below is good | m-7 k-7;m-7 k-7;m-7 k-7 | good | good | 0
+8 below is weak | m-8 k-8;m-8 k-8;m-8 k-8 | weak | weak | 0
+the median counts, not one dip | m-2 k-2;m-20 k-20;m-3 k-3 | good | good | 0
+an even number: between the middle two | m-7;m-7;m-9;m-9 | weak | - | 0
+an even number: just under 8 | m-7;m-7;m-8;m-8 | good | - | 0
+only the last five count | m-20;m-20;m-20;m-2;m-2;m-2 | good | - | 0
+gone for a minute starts again | m-20 k-20;m-20 k-20;m-20 k-20;-;m-2 k-2;m-2 k-2 | - | - | 0
+weak and late for 5 minutes | m-9,52;m-9,52;m-9,52;m-9,52;m-9,52 | weak | - | 5
+4 minutes are too short | m-9,52;m-9,52;m-9,52;m-9,52 | weak | - | 0
+once, not every minute | m-9,52;m-9,52;m-9,52;m-9,52;m-9,52;m-9,52;m-9,52 | weak | - | 5
+weak but not late | m-12,40;m-12,40;m-12,40;m-12,40;m-12,40;m-12,40 | weak | - | 0
+just late enough | m-8,41;m-8,41;m-8,41;m-8,41;m-8,41 | weak | - | 5
+late but not weak | m-7,200;m-7,200;m-7,200;m-7,200;m-7,200 | good | - | 0
+a minute without use starts again | m-9,52;m-9,52;m-9,52;m-9;m-9,52;m-9,52;m-9,52;m-9,52;m-9,52 | weak | - | 9
+a weak keyboard never notifies | k-20;k-20;k-20;k-20;k-20;k-20 | - | weak | 0
+the median decides, not the last minute | m-7,52;m-7,52;m-7,52;m-7,52;m-20,52 | good | - | 0
+one good minute at the end still warns | m-12,52;m-12,52;m-12,52;m-12,52;m-2,52 | weak | - | 5
+two readings are too few to say | m-20 k-20;m-20 k-20 | - | - | 0
+the third shows the line | m-20 k-20;m-20 k-20;m-2 k-2 | weak | weak | 0

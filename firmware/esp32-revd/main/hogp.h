@@ -4,6 +4,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "esp_gap_ble_api.h"
+#include "signal_stat.h"
 
 #define HOGP_HOSTS 2
 
@@ -33,6 +34,7 @@ void hogp_clip_test(int pc, int kb);  // bench: a made-up clipboard text of kb K
 void hogp_clip_type(int pc, uint8_t layout, bool mac);
 // Two-chip, on the C3: every report the ESP32 sends for a PC passes here first (a key stops typing).
 void hogp_clip_type_input(int pc, uint8_t rid, const uint8_t *d, uint8_t n);
+void hogp_signal(const sig_sum_t *s);  // the last minute's signal, sent to the PCs' helpers (two chips)
 void hogp_pair_window(int secs);   // a new PC may pair on a PC slot that had a PC, for secs (0 = close)
 bool hogp_sec_req(const uint8_t *bda);  // a PC asks to pair (ESP_GAP_BLE_SEC_REQ_EVT): answers it, true = accepted
 void hogp_resend_os(void);  // two chips: the C3 tells each PC's detected OS again ("os <name> auto")  // show the "Twindesk setup" device for the setup page; 0 = hide

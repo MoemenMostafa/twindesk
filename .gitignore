@@ -25,6 +25,7 @@ firmware/tests/test_led
 firmware/tests/test_bridge
 firmware/tests/test_keymap
 firmware/tests/test_debounce
+firmware/tests/test_signal
 firmware/esp32-revd/sdkconfig.onechip
 firmware/esp32-bt/sdkconfig.c3
 firmware/esp32-bt/sdkconfig.esp32

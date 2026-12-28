@@ -54,6 +54,22 @@ static void add_candidate(const uint8_t bda[6], uint8_t transport, uint8_t addr_
     portEXIT_CRITICAL(&s_cand_mux);
 }
 
+// ---------------------------------------------------------------- signal strength
+
+// Rev D passes the signal on to the PC helpers; the default does nothing.
+__attribute__((weak)) void bt_gap_signal_hook(const uint8_t bda[6], uint8_t transport, int value) {
+    (void)bda; (void)transport; (void)value;
+}
+
+void bt_gap_read_signal(const uint8_t bda[6], uint8_t transport) {
+    esp_bd_addr_t a;
+    memcpy(a, bda, sizeof(a));
+    if (transport == ESP_HID_TRANSPORT_BLE) esp_ble_gap_read_rssi(a);
+#if CONFIG_BT_CLASSIC_ENABLED
+    else esp_bt_gap_read_rssi_delta(a);
+#endif
+}
+
 // ---------------------------------------------------------------- Classic GAP
 // Only on chips with Classic Bluetooth (ESP32). The ESP32-C3 build is BLE only.
 #if CONFIG_BT_CLASSIC_ENABLED
@@ -103,6 +119,10 @@ static void bt_gap_cb(esp_bt_gap_cb_event_t event, esp_bt_gap_cb_param_t *param)
         esp_bt_gap_pin_reply(param->pin_req.bda, true, param->pin_req.min_16_digit ? 16 : 4, pin);
         break;
     }
+    case ESP_BT_GAP_READ_RSSI_DELTA_EVT:
+        if (param->read_rssi_delta.stat == ESP_BT_STATUS_SUCCESS)
+            bt_gap_signal_hook(param->read_rssi_delta.bda, ESP_HID_TRANSPORT_BT, param->read_rssi_delta.rssi_delta);
+        break;
 #if CONFIG_BT_SSP_ENABLED
     case ESP_BT_GAP_CFM_REQ_EVT: // Just Works / numeric comparison: accept
         esp_bt_gap_ssp_confirm_reply(param->cfm_req.bda, true);
@@ -175,6 +195,10 @@ static void ble_gap_cb(esp_gap_ble_cb_event_t event, esp_ble_gap_cb_param_t *par
         } else if (param->scan_rst.search_evt == ESP_GAP_SEARCH_INQ_CMPL_EVT) {
             xSemaphoreGive(s_ble_done);
         }
+        break;
+    case ESP_GAP_BLE_READ_RSSI_COMPLETE_EVT:
+        if (param->read_rssi_cmpl.status == ESP_BT_STATUS_SUCCESS && param->read_rssi_cmpl.rssi != 127)  // 127: not known
+            bt_gap_signal_hook(param->read_rssi_cmpl.remote_addr, ESP_HID_TRANSPORT_BLE, param->read_rssi_cmpl.rssi);
         break;
     case ESP_GAP_BLE_SEC_REQ_EVT: // peripheral asks for security: accept (unless rev D's PC side answered it)
         if (!bt_gap_ble_sec_req_hook(param->ble_security.ble_req.bd_addr))

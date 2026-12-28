@@ -1,6 +1,7 @@
 # Tests for the Linux helper's pure logic. Run: python3 -I -m unittest discover -s helper/linux -v
 import os
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -10,6 +11,7 @@ import twindesk_helper as th  # noqa: E402
 CASES = os.path.join(HERE, "..", "cases.txt")
 UPDATE_CASES = os.path.join(HERE, "..", "update-cases.txt")
 CLIP_CASES = os.path.join(HERE, "..", "clip-cases.txt")
+SIGNAL_CASES = os.path.join(HERE, "..", "signal-cases.txt")
 
 
 class SharedCases(unittest.TestCase):
@@ -102,6 +104,155 @@ class Clip(unittest.TestCase):
 
     def test_normalize(self):
         self.assertEqual(th.clip_normalize("a\r\nb\rc\n"), "a\nb\nc\n")
+
+
+class Signal(unittest.TestCase):
+    """The weak-signal warning: ../signal-cases.txt, then what a file of cases can't say."""
+    BAD = (-9, 52, -5)
+    BAD_PACKET = bytes.fromhex("03f73400fb")
+
+    def test_shared_signal_cases(self):
+        packets, cases = th.read_signal_cases(SIGNAL_CASES)
+        self.assertGreaterEqual(len(packets), 10)
+        for p in packets:
+            with self.subTest(p["name"]):
+                self.assertEqual(th.parse_signal(p["packet"]), p["reading"])
+        self.assertGreaterEqual(len(cases), 18)
+        shown = {"good": "good", "weak": "weak, move the switch closer", "-": None}
+        for c in cases:
+            with self.subTest(c["name"]):
+                w = th.SignalWatch()
+                told = [n for n, v in enumerate(c["readings"], 1) if w.feed(v, 1e9 + 60 * n)]
+                self.assertEqual(told, [c["notify"]] if c["notify"] else [])
+                for line, what, want in ((w.mouse_line(), "Mouse", c["mouse"]), (w.kbd_line(), "Keyboard", c["kbd"])):
+                    self.assertEqual(line, shown[want] and "%s signal: %s" % (what, shown[want]))
+
+    def test_once_a_day(self):
+        w, t = th.SignalWatch(), 1e9
+        self.assertEqual([w.feed(self.BAD, t + i) for i in range(5)], [False] * 4 + [True])
+        first = t + 4
+        self.assertFalse(w.feed(self.BAD, first + 24 * 3600 - 60))
+        self.assertTrue(w.feed(self.BAD, first + 24 * 3600))
+
+    def test_the_last_warning_is_remembered(self):
+        w = th.SignalWatch(1e9)
+        self.assertFalse(any(w.feed(self.BAD, 1e9 + 3600 + i) for i in range(9)))
+        self.assertTrue(w.feed(self.BAD, 1e9 + 24 * 3600))
+
+    def test_a_clock_set_back_does_not_silence_it(self):
+        w = th.SignalWatch(2e9)
+        self.assertTrue(any(w.feed(self.BAD, 1e9 + i) for i in range(5)))
+
+    def test_reset_hides_both_lines_and_starts_again(self):
+        w = th.SignalWatch()
+        for i in range(4):
+            w.feed(self.BAD, 1e9 + i)
+        w.reset()
+        self.assertEqual((w.mouse_line(), w.kbd_line()), (None, None))
+        self.assertFalse(w.feed(self.BAD, 1e9 + 9))
+
+    def test_load_warned(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d)
+        conf = os.path.join(d, "helper.conf")
+        self.assertEqual(th.load_warned(conf), 0)
+        th.save_conf(conf, {"signal_warned": "1766660000"})
+        self.assertEqual(th.load_warned(conf), 1766660000)
+        th.save_conf(conf, {"signal_warned": "soon"})
+        self.assertEqual(th.load_warned(conf), 0)
+
+    def test_a_signal_packet_leaves_a_half_text_alone(self):
+        rx = th.ClipReceiver()
+        got = [rx.feed(p) for q in th.clip_packets(b"x" * 90, 64, 1) for p in (q, self.BAD_PACKET)]
+        self.assertEqual([g for g in got if g], [b"x" * 90])
+
+    def _helper(self):
+        d = tempfile.mkdtemp()
+        self.addCleanup(__import__("shutil").rmtree, d)
+
+        class Sw:
+            found = ("/dev", "Twindesk PC 1", "/dev/char")
+
+            def write(self, path, line):
+                return True
+
+            def find(self):
+                return self.found
+
+        h = object.__new__(th.Helper)
+        h.switch, h.conf, h.now = Sw(), os.path.join(d, "helper.conf"), 1000
+        h._now = lambda: h.now
+        h.target, h.last_sent = Sw.found, ["x"]
+        h.lines = lambda: ["x"]
+        h.clip = th.ClipShare(enabled=False)  # the signal comes with the clipboard off, too
+        h.signal, h._signal_at, h.told, h.tray_lines = th.SignalWatch(), 0, [], []
+        h.notify = h.told.append
+        h._update_tray = lambda: h.tray_lines.append((h.signal.mouse_line(), h.signal.kbd_line()))
+        h._clip_drop = lambda: None
+        h._clip_connect = lambda dev: None
+        h._clip_dev, h._clip_fd, h._signal_dev = "/dev", 5, None
+        return h
+
+    def test_helper_warns_once_and_remembers_it(self):
+        h = self._helper()
+        th.save_conf(h.conf, {"other": "left"})
+        for _ in range(10):
+            h._clip_notified(self.BAD_PACKET)
+        self.assertEqual(h.told, ["Your mouse's signal is weak. Try moving the switch closer to it."])
+        self.assertEqual(h.tray_lines[-1], ("Mouse signal: weak, move the switch closer", "Keyboard signal: good"))
+        self.assertEqual(th.load_conf(h.conf)["other"], "left")
+        self.assertGreater(th.load_warned(h.conf), 1.7e9)
+
+    def test_no_packet_for_a_while_hides_the_lines(self):
+        h = self._helper()
+        for _ in range(3):
+            h._clip_notified(self.BAD_PACKET)
+        h.now += 120
+        h.tick()
+        self.assertIsNotNone(h.tray_lines[-1][0])
+        h.now += 60
+        h.tick()
+        self.assertEqual(h.tray_lines[-1], (None, None))
+
+    def test_another_bluetooth_device_changes_nothing(self):
+        h = self._helper()
+        h.check()
+        told = []
+        for _ in range(5):
+            h._clip_notified(self.BAD_PACKET)
+            told.append(len(h.told))
+            h.target = None  # as _bt_changed does when any device connects or leaves
+            h.check()
+        self.assertIsNotNone(h.tray_lines[-1][0])
+        self.assertEqual(told, [0, 0, 0, 0, 1])
+
+    def test_another_switch_starts_again(self):
+        h = self._helper()
+        h.check()
+        for _ in range(3):
+            h._clip_notified(self.BAD_PACKET)
+        self.assertIsNotNone(h.tray_lines[-1][0])
+        h.switch.found = ("/dev2", "Twindesk PC 1", "/dev2/char")
+        h.check()
+        self.assertEqual(h.tray_lines[-1], (None, None))
+
+    def test_a_settings_file_that_cannot_be_written_still_warns(self):
+        h = self._helper()
+        h.conf = os.path.join(os.path.dirname(h.conf), "file", "helper.conf")
+        open(os.path.dirname(h.conf), "w").close()  # a file where the folder should be
+        for _ in range(6):
+            h._clip_notified(self.BAD_PACKET)
+        self.assertEqual(len(h.told), 1)
+
+    def test_a_new_connection_starts_again(self):
+        h = self._helper()
+        h.check()
+        for _ in range(3):
+            h._clip_notified(self.BAD_PACKET)
+        self.assertIsNotNone(h.tray_lines[-1][0])
+        h.switch.found = None
+        h.check()
+        self.assertEqual(h.tray_lines[-1], (None, None))
 
 
 class Pure(unittest.TestCase):
@@ -198,6 +349,7 @@ class Review(unittest.TestCase):
         h.switch, h.desktop = Refusing(), Desk()
         h.side, h.tray = None, None
         h.smooth = True
+        h.signal, h._signal_at = th.SignalWatch(), 0
         h.target = ("/org/bluez/hci0/dev_X", "Twindesk PC 1", "/org/bluez/hci0/dev_X/service1/char2")
         h.last_sent = ["helper dev", "os linux", "speed 0", "screen 1920x1080", "layout us"]
         h.tick()
@@ -334,6 +486,17 @@ class TrayMenu(unittest.TestCase):
         none = dict(th.menu_items("0.2.1", "x", None))
         self.assertEqual((none[th.MENU_LEFT]["toggle-state"], none[th.MENU_RIGHT]["toggle-state"]), (0, 0))
 
+    def test_signal_menu_lines(self):
+        def labels(*lines):
+            return [p.get("label") for _, p in th.menu_items("0.4.0", "Connected", None, signal_lines=lines)]
+        self.assertEqual(labels("Mouse signal: good", "Keyboard signal: good")[1:4],
+                         ["Connected", "Mouse signal: good", "Keyboard signal: good"])
+        self.assertEqual(labels(None, "Keyboard signal: good")[1:4], ["Connected", "Keyboard signal: good", None])
+        self.assertEqual(labels(None, None), labels())
+        items = th.menu_items("0.4.0", "Connected", None, signal_lines=("a", "b"))
+        self.assertEqual(len({i for i, _ in items}), len(items))
+        self.assertTrue(all(p["enabled"] is False for _, p in items if p.get("label") in ("a", "b")))
+
     def test_menu_layout(self):
         items = th.menu_items("0.2.1", "x", "right")
         root = th.menu_layout(items)
@@ -415,7 +578,8 @@ class TrayMenu(unittest.TestCase):
         class Tray:
             shown = []
 
-            def update(self, version, status, side, clip_on=True, clip_line=None, smooth_on=True):
+            def update(self, version, status, side, clip_on=True, clip_line=None, smooth_on=True,
+                       signal_lines=()):
                 self.shown.append((version, status, side))
                 self.smooth = smooth_on
 
@@ -430,6 +594,7 @@ class TrayMenu(unittest.TestCase):
         h.side, h.conf = None, os.path.join(d, "twindesk", "helper.conf")
         h.smooth = True
         h.clip = th.ClipShare()
+        h.signal = th.SignalWatch()
         h.target = ("/dev", "Twindesk PC 1", "/dev/char")
         h.last_sent = ["helper dev", "os linux", "speed 0", "screen 1920x1080", "layout us"]
         return h
@@ -668,6 +833,7 @@ class ClipRuntime(unittest.TestCase):
         h.desktop = None
         h.side, h.conf, h.target = None, os.path.join(d, "twindesk", "helper.conf"), None
         h.clip = th.ClipShare()
+        h.signal, h._signal_dev, h._signal_at = th.SignalWatch(), None, 0
         h.clip.on_connect(64)
         h._clip_char, h._clip_queue, h._pace = "/dev/clip", [], 0
         h._update_tray = lambda: h.tray.update("dev", "x", None, h.clip.enabled, h.clip.status())

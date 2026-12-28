@@ -198,6 +198,10 @@ void ptr_track_settle(ptr_track_t *k, int64_t now) {
     k->bridging = k->starving = k->burst = false;
 }
 
+bool ptr_track_due(const ptr_track_t *k, int32_t x, int32_t y, int32_t sent_x, int32_t sent_y) {
+    return x + k->off_x != sent_x || y + k->off_y != sent_y;
+}
+
 int16_t ptr_track_rel_step(int32_t target, int32_t *sent) {
     int32_t d = target - *sent;
     if (d > 32767) d = 32767;
