@@ -50,6 +50,8 @@ final class MenuController: NSObject, UNUserNotificationCenterDelegate {
     private let sendItem = NSMenuItem(title: "Send setup now", action: nil, keyEquivalent: "")
     private let leftItem = NSMenuItem(title: "Other PC is on the left", action: nil, keyEquivalent: "")
     private let rightItem = NSMenuItem(title: "Other PC is on the right", action: nil, keyEquivalent: "")
+    /// Off by default, saved as "smoothPointer" (see smoothItemState).
+    private let smoothItem = NSMenuItem(title: "Smooth pointer", action: nil, keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Start at login", action: nil, keyEquivalent: "")
     private let clipItem = NSMenuItem(title: "Share clipboard", action: nil, keyEquivalent: "")
     private let clipLine = NSMenuItem(title: "Clipboard: on", action: nil, keyEquivalent: "")
@@ -164,6 +166,7 @@ final class MenuController: NSObject, UNUserNotificationCenterDelegate {
         add(sendItem, #selector(sendNow), to: menu)
         add(leftItem, #selector(otherLeft), to: menu)
         add(rightItem, #selector(otherRight), to: menu)
+        add(smoothItem, #selector(toggleSmooth), to: menu)
         add(loginItem, #selector(toggleLogin), to: menu)
         add(clipItem, #selector(toggleClip), to: menu)
         clipLine.isEnabled = false
@@ -198,6 +201,10 @@ final class MenuController: NSObject, UNUserNotificationCenterDelegate {
         let side = defaults.string(forKey: "otherSide")
         leftItem.state = side == "left" ? .on : .off
         rightItem.state = side == "right" ? .on : .off
+        let smooth = smoothItemState(screenCount: screens.count, smooth: defaults.bool(forKey: "smoothPointer"))
+        smoothItem.state = smooth.on ? .on : .off
+        smoothItem.isEnabled = smooth.canChange
+        smoothItem.toolTip = smooth.canChange ? nil : "Always on with more than one screen"
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         clipItem.state = share.enabled ? .on : .off
         clipLine.title = share.status()
@@ -227,6 +234,13 @@ final class MenuController: NSObject, UNUserNotificationCenterDelegate {
 
     private func pickSide(_ side: String) {
         defaults.set(side, forKey: "otherSide")
+        sendScreens(force: true)
+    }
+
+    @objc private func toggleSmooth() {
+        let on = !defaults.bool(forKey: "smoothPointer")
+        defaults.set(on, forKey: "smoothPointer")
+        twindeskLog("smooth pointer \(on ? "on" : "off")")
         sendScreens(force: true)
     }
 
@@ -439,7 +453,7 @@ final class MenuController: NSObject, UNUserNotificationCenterDelegate {
     private func sendScreens(force: Bool) -> Bool {
         let lines = setupLines(screens: currentScreens(), side: defaults.string(forKey: "otherSide"), version: version,
                                speed: speedSetting(UserDefaults.standard.object(forKey: "com.apple.mouse.scaling")),
-                               layout: currentLayout())
+                               layout: currentLayout(), smooth: defaults.bool(forKey: "smoothPointer"))
         if !force, let last = lastSent, last == lines {
             updateMenu()
             return false
