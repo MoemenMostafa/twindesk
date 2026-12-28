@@ -125,6 +125,12 @@ bool hogp_ready(int host) {
     return s_ready_bits & (1u << host);
 }
 
+void hogp_signal(const sig_sum_t *s) {
+    uint8_t p[SIG_PACKED];
+    sig_pack(p, s);
+    send(KM_T_SIGNAL, p, sizeof(p));
+}
+
 // Fresh status only: once the C3 has been silent for STALE_US the lights go off, as before the first status.
 bool pclink_status_seen(void) { return s_last_status && esp_timer_get_time() - s_last_status <= STALE_US; }
 

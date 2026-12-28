@@ -10,7 +10,10 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "bt_gap.h"
 #include "bt_hid.h"
+#include "devices.h"
+#include "esp_hid_common.h"
 #include "esp_attr.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -26,6 +29,7 @@
 #include "km_core.h"
 #include "ptr_curves.h"
 #include "setup_os.h"
+#include "signal_stat.h"
 #include "status_led.h"
 #include "nvs.h"
 #include "km_proto.h"
@@ -109,6 +113,17 @@ static int64_t s_last_us;
 // least one went missing on its way in), at most one "slow:" line a second.
 static uint32_t s_late, s_late_max_ms;
 static int64_t s_late_win_us;
+
+// Signal of the mouse and keyboard in use, for the PC helpers (signal_stat.h). One question every 5 s,
+// mouse and keyboard in turn (the stack answers one at a time); once a minute the summary goes out.
+#define SIG_ASK_US    (5 * 1000000LL)
+#define SIG_MINUTE_US (60 * 1000000LL)
+static sig_stat_t s_sig;               // under s_km
+static uint8_t s_sig_src[2];           // source that sent input last: 0 mouse, 1 keyboard (0 = none); under s_km
+static sig_sum_t s_sig_last = {SIG_NONE, SIG_NO_SHARE, SIG_NONE, 0};  // under s_km
+static uint8_t s_sig_asked[6];         // the device asked, and its answer: bt_gap_signal_hook -> ready_task
+static volatile bool s_sig_answered;
+static volatile int s_sig_db;
 
 static void cfg_default(void) {
     memset(&s_cfg, 0, sizeof(s_cfg));
@@ -194,6 +209,7 @@ static void ptr_scale(int16_t *dx, int16_t *dy) {
         int b = 0;
         while (b < 7 && gap >= GAP_EDGES[b]) b++;
         s_gap[b]++;
+        sig_gap(&s_sig, gap);
         if (gap > s_gap_max_ms) s_gap_max_ms = gap;
         if (gap >= 24) {
             s_late++;
@@ -505,8 +521,8 @@ static void out_switch(uint8_t pc) {
 // An OS it can't name (not detected on the link, not chosen): it types nothing (setup_os.h).
 // Not on a Mac, "Twindesk setup" also shows up for 3 minutes, so the setup page works when opened by
 // hand (a wrong OS, a desktop without Ctrl+Alt+T). Typed in the PC's keyboard layout (keymap.c).
-#define SETUP_URL "https://moemenmostafa.github.io/edge-km-setup/"
-#define HELPER_INSTALL "curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh"
+#define SETUP_URL "https://moemenmostafa.github.io/twindesk-setup/"
+#define HELPER_INSTALL "curl -fsSL https://moemenmostafa.github.io/twindesk-setup/install.sh | sh"
 #define M_CTRL 0x01
 #define M_ALT 0x04
 #define M_GUI 0x08
@@ -692,6 +708,7 @@ void link_send(uint8_t type, const void *payload, uint8_t len) {
             if (db->dropped != before)
                 ESP_LOGI(TAG, "keyboard chatter: a key's repeat press within %d ms ignored (%lu so far)",
                          KBD_CHATTER_MS, (unsigned long)db->dropped);
+            s_sig_src[1] = p[0];
             uint8_t mods = p[1], pc = km_core_active();
             if (s_cfg.swap_cmd[pc] && !keymap_apple_vendor(s_vendor[p[0] & 7])) keymap_swap_alt_gui(&mods, keys);
             km_core_kbd(p[0], mods, keys, now);
@@ -702,6 +719,7 @@ void link_send(uint8_t type, const void *payload, uint8_t len) {
             int16_t dx = km_get16s(&p[2]), dy = km_get16s(&p[4]);
             s_raw_dx = dx;
             s_raw_dy = dy;
+            s_sig_src[0] = p[0];
             if (!km_core_game()) ptr_scale(&dx, &dy);
             km_core_mouse(p[0], p[1], dx, dy, (int8_t)p[6], (int8_t)p[7], now);
         }
@@ -714,6 +732,9 @@ void link_send(uint8_t type, const void *payload, uint8_t len) {
             km_core_src_gone(p[0]);
             kbd_debounce_init(&s_debounce[p[0] & 7]);
             s_vendor[p[0] & 7] = 0;
+            sig_gone(&s_sig, p[0]);
+            for (int k = 0; k < 2; k++)
+                if (s_sig_src[k] == p[0]) s_sig_src[k] = 0;
         }
         break;
     default:
@@ -744,6 +765,61 @@ static void on_pc_leds(int host, uint8_t leds) {
 #define BOOT_WAIT_MS 5000
 static uint8_t s_start_pc;
 
+// In a Bluetooth callback: only leaves the answer for ready_task, never waits for s_km.
+void bt_gap_signal_hook(const uint8_t bda[6], uint8_t transport, int value) {
+    if (memcmp(bda, s_sig_asked, 6) != 0) return;
+    s_sig_db = transport == ESP_HID_TRANSPORT_BLE ? sig_from_ble(value) : value;
+    s_sig_answered = true;
+}
+
+static void signal_tick(void) {
+    static int64_t ask_us, minute_us;
+    static int asked;           // 0 mouse, 1 keyboard
+    static uint8_t asked_src;   // 0 = no question open
+    int64_t now = esp_timer_get_time();
+    if (s_sig_answered) {
+        s_sig_answered = false;
+        km_glue_lock();
+        if (asked_src && s_sig_src[asked] == asked_src) sig_sample(&s_sig, asked, asked_src, s_sig_db);
+        km_glue_unlock();
+        asked_src = 0;
+    }
+    if (now - ask_us >= SIG_ASK_US) {
+        ask_us = now;
+        asked = !asked;
+        km_glue_lock();
+        asked_src = s_sig_src[asked];
+        km_glue_unlock();
+        dev_rec_t d;
+        if (asked_src && devices_get(asked_src & 0x7F, &d)) {
+            memcpy(s_sig_asked, d.bda, 6);
+            s_sig_answered = false;
+            bt_gap_read_signal(d.bda, d.transport);
+        } else {
+            asked_src = 0;
+        }
+    }
+    if (now - minute_us >= SIG_MINUTE_US) {
+        minute_us = now;
+        km_glue_lock();
+        sig_sum_t s = s_sig_last = sig_minute(&s_sig, km_core_active());
+        km_glue_unlock();
+        hogp_signal(&s);
+    }
+}
+
+void km_glue_signal_print(void) {
+    km_glue_lock();
+    sig_sum_t s = s_sig_last;
+    km_glue_unlock();
+    printf("  signal, last minute:");
+    if (s.mouse_db == SIG_NONE) printf(" mouse -");
+    else printf(" mouse %d dB", s.mouse_db);
+    if (s.late_pm != SIG_NO_SHARE) printf(", %u of 1000 reports late", s.late_pm);
+    if (s.kbd_db == SIG_NONE) printf("; keyboard -\n");
+    else printf("; keyboard %d dB\n", s.kbd_db);
+}
+
 static void ready_task(void *arg) {
     bool last[2] = {false, false};
     bool waiting = true;  // for the start PC, after the restart
@@ -759,6 +835,7 @@ static void ready_task(void *arg) {
                 ESP_LOGI(TAG, "PC %d %s", pc + 1, r ? "ready" : "gone");
             }
         }
+        signal_tick();
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
@@ -793,7 +870,7 @@ esp_err_t km_glue_init(void) {
     s_rtc_active = RTC_ACTIVE_MAGIC | s_start_pc;
     km_core_begin(s_start_pc);
     ESP_LOGI(TAG, "starting on PC %d%s", s_start_pc + 1, kept ? " (active before the restart)" : "");
-    xTaskCreate(ready_task, "pc_ready", 2560, NULL, 4, NULL);
+    xTaskCreate(ready_task, "pc_ready", 3072, NULL, 4, NULL);
     hogp_resend_os();  // PCs the C3 already knows (this chip restarted on its own)
     return ESP_OK;
 }

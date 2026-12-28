@@ -22,9 +22,9 @@ static int is(uint8_t layout, bool mac, char c, uint8_t mods, uint8_t code) {
 
 // everything the switch types (km_glue.c setup_task)
 static const char *TYPED[] = {
-    "curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh",
-    "irm https://moemenmostafa.github.io/edge-km-setup/install.ps1 | iex",
-    "https://moemenmostafa.github.io/edge-km-setup/?pc=2&os=mac&other=left",
+    "curl -fsSL https://moemenmostafa.github.io/twindesk-setup/install.sh | sh",
+    "irm https://moemenmostafa.github.io/twindesk-setup/install.ps1 | iex",
+    "https://moemenmostafa.github.io/twindesk-setup/?pc=2&os=mac&other=left",
     "Terminal", "powershell", "msedge ", "google-chrome ",
 };
 

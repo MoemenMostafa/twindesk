@@ -28,6 +28,12 @@ extern volatile bool bt_gap_classic_only;  // next pairing scan takes Classic de
 bool bt_gap_scan_best(uint32_t seconds, bt_scan_skip_fn skip, bt_scan_result_t *best);
 bool bt_gap_ble_sec_req_hook(uint8_t *bda);  // weak: true = it answered a BLE pairing request itself
 
+// Ask how strong a connected device's signal is; the answer comes to the hook. The stack answers one
+// question at a time (Classic and BLE share it): leave a few seconds between two calls.
+void bt_gap_read_signal(const uint8_t bda[6], uint8_t transport);
+// Weak, called from a Bluetooth callback. Classic: dB outside the ideal range (0 = in it); BLE: dBm.
+void bt_gap_signal_hook(const uint8_t bda[6], uint8_t transport, int value);
+
 void bt_gap_remove_bond(const uint8_t bda[6], uint8_t transport);
 void bt_gap_remove_all_bonds(void);
 

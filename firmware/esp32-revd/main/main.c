@@ -270,7 +270,7 @@ static void console_task(void *arg) {
         case 'v': hogp_consumer(s_active, 0xE9); ms(20); hogp_consumer(s_active, 0); break;
         case 'q': rate_test(10); break;
         case 'Q': rate_test(8); break;
-        case 's': hogp_status(); dev_watch_print(); break;
+        case 's': hogp_status(); km_glue_signal_print(); dev_watch_print(); break;
         case 'u': km_glue_open_setup(); break;  // same as Right Ctrl + S
         case 'm': case '+': case '-': case 'a': case 'z': {
             char l[2] = {(char)c, 0};

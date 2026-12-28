@@ -11,9 +11,10 @@ import math
 import os
 import re
 import sys
+import time
 
 VERSION = "dev"  # set by the release build
-RELEASES = "https://github.com/MoemenMostafa/edge-km-setup/releases"
+RELEASES = "https://github.com/MoemenMostafa/twindesk-setup/releases"
 
 SETUP_SERVICE = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e01"
 SETUP_CHAR = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e02"
@@ -36,11 +37,12 @@ def desktop_size(rects):
     return (int(math.floor(x1 - x0 + 0.5)), int(math.floor(y1 - y0 + 0.5)))
 
 
-def setup_lines(os_name, rects, side=None, version=None, speed=None, layout=None):
+def setup_lines(os_name, rects, side=None, version=None, speed=None, layout=None, smooth=True):
     """The lines for the switch, in protocol order. `pointer`: a Mac gets abs with one screen (macOS
-    puts an absolute pointer on the main display only); Linux always abs (GNOME spreads it over the
-    whole desktop, two screens on the bench; X11 maps it to the whole root window; KDE not tried), and Linux's own acceleration of relative moves turns the radio's
-    uneven timing into overshoot: bench 2026-12-17, owner: "better" on two screens)."""
+    puts an absolute pointer on the main display only). Linux: rel, which the switch smooths over the
+    mouse's late reports (bench 2026-12-25, owner: "better"), unless the user turned "Smooth pointer"
+    off. Then abs: the switch places the cursor itself, unsmoothed. That avoids Linux's own
+    acceleration, which can overshoot on uneven timing (bench 2026-12-17)."""
     lines = []
     if version:
         lines.append("helper %s" % version)
@@ -53,7 +55,7 @@ def setup_lines(os_name, rects, side=None, version=None, speed=None, layout=None
         if os_name == "mac":
             lines.append("pointer rel" if len(rects) > 1 else "pointer abs")
         elif os_name == "linux":
-            lines.append("pointer abs")
+            lines.append("pointer rel" if smooth else "pointer abs")
     if side in ("left", "right"):
         lines.append("other %s" % side)
     if layout in ("us", "de"):
@@ -496,8 +498,10 @@ def xkb_query_layout(text):
 # ---- the top-bar icon's menu (pure; the D-Bus side is the Tray class) ----
 
 MENU_VERSION, MENU_STATUS, MENU_SEND, MENU_LEFT, MENU_RIGHT, MENU_QUIT = 1, 2, 4, 5, 6, 8
-MENU_CLIP, MENU_CLIPLINE = 9, 10
-_ACTIONS = {MENU_SEND: "send", MENU_LEFT: "left", MENU_RIGHT: "right", MENU_QUIT: "quit", MENU_CLIP: "clip"}
+MENU_CLIP, MENU_CLIPLINE, MENU_SMOOTH = 9, 10, 11
+MENU_SIGNAL = (12, 13)  # mouse, keyboard
+_ACTIONS = {MENU_SEND: "send", MENU_LEFT: "left", MENU_RIGHT: "right", MENU_QUIT: "quit", MENU_CLIP: "clip",
+            MENU_SMOOTH: "smooth"}
 
 # Two screens, the pointer crossing between them (helper/icon/menubar.svg, padded square). Drawn in
 # the panel's text colour: KDE swaps the ColorScheme-Text colour for its own; GNOME's top bar is dark
@@ -528,17 +532,19 @@ def status_text(switch_name, rects):
     return "Connected: %s · %d×%d, %s" % (pc_label(switch_name), w, h, count)
 
 
-def menu_items(version, status, side, clip_on=True, clip_line=None):
-    """The menu, top to bottom: [(id, dbusmenu properties)]."""
+def menu_items(version, status, side, clip_on=True, clip_line=None, smooth_on=True, signal_lines=()):
+    """The menu, top to bottom: [(id, dbusmenu properties)]. signal_lines: mouse, keyboard; None hides one."""
     def radio(label, on):
         return {"label": label, "toggle-type": "radio", "toggle-state": 1 if on else 0}
     return [
         (MENU_VERSION, {"label": "Twindesk %s" % version, "enabled": False}),
         (MENU_STATUS, {"label": status, "enabled": False}),
+        *((i, {"label": line, "enabled": False}) for i, line in zip(MENU_SIGNAL, signal_lines) if line),
         (3, {"type": "separator"}),
         (MENU_SEND, {"label": "Send setup now"}),
         (MENU_LEFT, radio("Other PC is on the left", side == "left")),
         (MENU_RIGHT, radio("Other PC is on the right", side == "right")),
+        (MENU_SMOOTH, {"label": "Smooth pointer", "toggle-type": "checkmark", "toggle-state": 1 if smooth_on else 0}),
         (MENU_CLIP, {"label": "Share clipboard", "toggle-type": "checkmark", "toggle-state": 1 if clip_on else 0}),
         (MENU_CLIPLINE, {"label": clip_line or ("Clipboard: on" if clip_on else "Clipboard: off"), "enabled": False}),
         (7, {"type": "separator"}),
@@ -576,6 +582,11 @@ def save_conf(path, conf):
     os.replace(path + ".new", path)
 
 
+def load_smooth(path):
+    """"Smooth pointer" in the menu: on unless the user turned it off."""
+    return load_conf(path).get("smooth_pointer", "on") != "off"
+
+
 def load_side(path):
     """The side the user picked for the other PC ('left'/'right'), from helper.conf; None if unset."""
     v = load_conf(path).get("other")
@@ -586,6 +597,106 @@ def save_side(path, side):
     conf = load_conf(path)
     conf["other"] = side
     save_conf(path, conf)
+
+
+# ---- keyboard and mouse signal (pure; tested against ../signal-cases.txt, as the Mac's is) ----
+# Once a minute the switch sends a packet 0x03 on the clipboard characteristic (also with sharing off): how
+# far the mouse is under Bluetooth's ideal range (dB), how many of 1000 of its reports came late, and how
+# far the keyboard is. The limits are here, not in the switch: easier to update.
+
+SIGNAL_WEAK_DB = -8          # this or lower, the median of the last readings, is weak
+SIGNAL_LATE_PM = 40          # more late mouse reports per thousand than this is what a hand notices
+SIGNAL_READINGS = 5          # one a minute
+SIGNAL_LINE_READINGS = 3     # fewer say nothing in the menu: one minute can be 10 dB off the next (bench)
+SIGNAL_QUIET_S = 24 * 3600   # at most one notification in this time
+SIGNAL_STALE_S = 150         # no packet for this long: not known any more
+SIGNAL_TEXT = "Your mouse's signal is weak. Try moving the switch closer to it."
+
+
+def parse_signal(pkt):
+    """(mouse dB, late per thousand, keyboard dB), None for what isn't known; or None: not a signal packet."""
+    import struct
+    pkt = bytes(pkt)
+    if len(pkt) < 5 or pkt[0] != 3:
+        return None
+    mouse, late, kbd = struct.unpack("<bHb", pkt[1:5])
+    return (None if mouse == 127 else mouse, None if late == 0xFFFF else late, None if kbd == 127 else kbd)
+
+
+def _median(values):
+    v = sorted(values)
+    return (v[(len(v) - 1) // 2] + v[len(v) // 2]) / 2
+
+
+class SignalWatch:
+    """The last minutes' readings: the two menu lines, and when to notify."""
+
+    def __init__(self, warned=0):
+        self.warned = warned  # unix time of the last notification
+        self.reset()
+
+    def reset(self):
+        self._mouse, self._kbd = [], []
+        self._used = []  # (dB, late) of the minutes in a row with the mouse in use on this PC
+
+    def feed(self, reading, now):
+        """One minute's reading (parse_signal); True when the user should be told now."""
+        mouse, late, kbd = reading
+        self._mouse = [] if mouse is None else (self._mouse + [mouse])[-SIGNAL_READINGS:]
+        self._kbd = [] if kbd is None else (self._kbd + [kbd])[-SIGNAL_READINGS:]
+        self._used = [] if mouse is None or late is None else (self._used + [(mouse, late)])[-SIGNAL_READINGS:]
+        if len(self._used) < SIGNAL_READINGS or abs(now - self.warned) < SIGNAL_QUIET_S:
+            return False
+        if (_median([db for db, _ in self._used]) > SIGNAL_WEAK_DB
+                or sum(pm for _, pm in self._used) <= SIGNAL_LATE_PM * SIGNAL_READINGS):
+            return False
+        self.warned = now
+        return True
+
+    @staticmethod
+    def _line(what, readings):
+        if len(readings) < SIGNAL_LINE_READINGS:
+            return None
+        weak = _median(readings) <= SIGNAL_WEAK_DB
+        return "%s signal: %s" % (what, "weak, move the switch closer" if weak else "good")
+
+    def mouse_line(self):
+        return self._line("Mouse", self._mouse)
+
+    def kbd_line(self):
+        return self._line("Keyboard", self._kbd)
+
+
+def read_signal_cases(path):
+    """helper/signal-cases.txt: (packet cases, watch cases) as dicts (see the file's header for the format)."""
+    def reading(t):
+        m = re.fullmatch(r"(?:m(-?\d+)(?:,(\d+))?)? ?(?:k(-?\d+))?|-", t)
+        if not m:
+            raise ValueError("bad reading: %r" % t)
+        return tuple(int(v) if v else None for v in m.groups())
+
+    packets, cases = [], []
+    with open(path, encoding="utf-8") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            p = [x.strip() for x in line.split("|")]
+            if p[0] == "packet" and len(p) == 4:
+                packets.append({"name": p[1], "packet": bytes.fromhex(p[2]),
+                                "reading": None if p[3] == "none" else reading(p[3])})
+            elif len(p) == 5:
+                cases.append({"name": p[0], "readings": [reading(x) for x in p[1].split(";")],
+                              "mouse": p[2], "kbd": p[3], "notify": int(p[4])})
+            else:
+                raise ValueError("bad signal case line: %r" % line)
+    return packets, cases
+
+
+def load_warned(path):
+    """When the last weak-signal notification was shown (unix time), from helper.conf; 0 if never."""
+    v = load_conf(path).get("signal_warned", "")
+    return int(v) if re.fullmatch(r"[0-9]+", v) else 0
 
 
 # ---- updates (the logic is pure; the network calls are passed in) ----
@@ -1022,8 +1133,8 @@ class Tray:
                  "RegisterStatusNotifierItem", GLib.Variant("(s)", (self.name,)), None,
                  Gio.DBusCallFlags.NONE, 5000, None, done)
 
-    def update(self, version, status, side, clip_on=True, clip_line=None):
-        items = menu_items(version, status, side, clip_on, clip_line)
+    def update(self, version, status, side, clip_on=True, clip_line=None, smooth_on=True, signal_lines=()):
+        items = menu_items(version, status, side, clip_on, clip_line, smooth_on, signal_lines)
         if items == self.items:
             return
         self.items = items
@@ -1115,6 +1226,26 @@ class Tray:
             invocation.return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", method)
 
 
+def notify(text):
+    """A desktop notification; without a notification service only the log has it."""
+    from gi.repository import Gio, GLib
+    log("notification: %s" % text)
+
+    def sent(bus, result):
+        try:
+            bus.call_finish(result)
+        except GLib.Error as e:
+            log("notification not shown: %s" % e.message)
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    except GLib.Error as e:
+        log("notification not shown: %s" % e.message)
+        return
+    bus.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+             "Notify", GLib.Variant("(susssasa{sv}i)", ("Twindesk", 0, "input-mouse", "Twindesk", text, [], {}, -1)),
+             None, Gio.DBusCallFlags.NONE, 10000, None, sent)
+
+
 class ClipAgentProc:
     """This helper run again with --clipboard-agent, as a child: lines in, lines out."""
 
@@ -1168,6 +1299,11 @@ class Helper:
         self._recheck = 0
         self.conf = conf_path()
         self.side = load_side(self.conf)
+        self.smooth = load_smooth(self.conf)
+        self.signal = SignalWatch(load_warned(self.conf))
+        self.notify = notify
+        self._signal_dev = None  # the switch the readings are from (its device path)
+        self._signal_at = 0  # _now() of the last signal packet
         self.tray = Tray(self._menu_action)
         self.loop = None
         self.clip = ClipShare(enabled=load_conf(self.conf).get("clipboard", "on") != "off")
@@ -1184,18 +1320,18 @@ class Helper:
 
     @staticmethod
     def _now():
-        import time
         return time.monotonic()
 
     def lines(self):
         return setup_lines("linux", self.desktop.screens(), self.side, VERSION,
-                           self.desktop.speed(), self.desktop.layout())
+                           self.desktop.speed(), self.desktop.layout(), self.smooth)
 
     def _update_tray(self):
         if self.tray:
             name = self.target[1] if self.target else None
             self.tray.update(VERSION, status_text(name, self.desktop.screens()), self.side,
-                             clip_on=self.clip.enabled, clip_line=self.clip.status())
+                             clip_on=self.clip.enabled, clip_line=self.clip.status(), smooth_on=self.smooth,
+                             signal_lines=(self.signal.mouse_line(), self.signal.kbd_line()))
 
     def _menu_action(self, action):
         """A click in the top-bar menu (on the main loop)."""
@@ -1213,6 +1349,12 @@ class Helper:
             log("share clipboard %s" % conf["clipboard"])
             self._update_tray()
             return False
+        if action == "smooth":
+            self.smooth = not self.smooth
+            conf = load_conf(self.conf)
+            conf["smooth_pointer"] = "on" if self.smooth else "off"
+            save_conf(self.conf, conf)
+            log("smooth pointer %s" % conf["smooth_pointer"])
         if action in ("left", "right"):
             self.side = action
             save_side(self.conf, action)
@@ -1239,6 +1381,10 @@ class Helper:
             self.target, self.last_sent = found, None
             if found:
                 log("connected to %s" % found[1])
+        # not on found != target: any Bluetooth device coming or going clears the target (_bt_changed)
+        if (found and found[0]) != self._signal_dev:
+            self._signal_dev = found and found[0]
+            self.signal.reset()
         if not found:
             self._clip_drop()
         elif found[0] != self._clip_dev or self._clip_fd is None:
@@ -1273,8 +1419,23 @@ class Helper:
                 self.last_sent = lines
         elif not self.switch.write(self.target[2], lines[0]):
             self.target = None
+        if self._now() - self._signal_at > SIGNAL_STALE_S:
+            self.signal.reset()
         self._update_tray()
         return True
+
+    def _signal_got(self, reading):
+        self._signal_at = self._now()
+        now = int(time.time())
+        if self.signal.feed(reading, now):
+            self.notify(SIGNAL_TEXT)
+            conf = load_conf(self.conf)
+            conf["signal_warned"] = str(now)
+            try:
+                save_conf(self.conf, conf)
+            except OSError as e:  # raised here it would end the clipboard notifications, too
+                log("couldn't save the time of the notification: %s" % e)
+        self._update_tray()
 
     # ---- shared clipboard ----
 
@@ -1325,6 +1486,10 @@ class Helper:
         return True
 
     def _clip_notified(self, data):
+        reading = parse_signal(data)
+        if reading:
+            self._signal_got(reading)
+            return
         text = self.clip.on_packet(data)
         if text is not None:
             log("clipboard: got %d bytes from the other PC" % len(text.encode("utf-8")))

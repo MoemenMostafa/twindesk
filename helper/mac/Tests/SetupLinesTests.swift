@@ -27,6 +27,17 @@ check(!setupLines(screens: two, side: "up").contains { $0.hasPrefix("other") }, 
 check(setupLines(screens: [], side: nil) == ["os mac"], "no screens: no size")
 check(setupLines(screens: one, side: nil, version: "0.1.0") == ["helper 0.1.0", "os mac", "screen 1512x982", "pointer abs"], "helper hello first")
 
+// "Smooth pointer" in the menu: the relative pointer, which the switch smooths. One screen: the user's
+// choice, off until turned on. More screens: always on (macOS keeps an absolute pointer on the main one).
+check(setupLines(screens: one, side: nil, smooth: true) == ["os mac", "screen 1512x982", "pointer rel"], "one screen, smooth on")
+check(setupLines(screens: one, side: nil, smooth: false) == ["os mac", "screen 1512x982", "pointer abs"], "one screen, smooth off")
+check(setupLines(screens: two, side: nil, smooth: false) == ["os mac", "screen 3432x1080", "pointer rel"], "two screens: smooth even when off")
+check(setupLines(screens: [], side: nil, smooth: true) == ["os mac"], "no screens: no pointer line")
+check(smoothItemState(screenCount: 1, smooth: false) == (false, true), "menu, one screen: off, can be changed")
+check(smoothItemState(screenCount: 1, smooth: true) == (true, true), "menu, one screen: on, can be changed")
+check(smoothItemState(screenCount: 2, smooth: false) == (true, false), "menu, two screens: on, greyed out")
+check(smoothItemState(screenCount: 0, smooth: true) == (true, true), "menu, no screens: the user's choice")
+
 // Link to the switch (no Bluetooth needed: the link is never started)
 let notFound = nextAfterSearch(found: false)
 check(notFound.state == .searching && notFound.retryIn == 10, "nothing found: keep searching, retry in 10 s")
