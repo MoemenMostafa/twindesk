@@ -521,8 +521,8 @@ static void out_switch(uint8_t pc) {
 // An OS it can't name (not detected on the link, not chosen): it types nothing (setup_os.h).
 // Not on a Mac, "Twindesk setup" also shows up for 3 minutes, so the setup page works when opened by
 // hand (a wrong OS, a desktop without Ctrl+Alt+T). Typed in the PC's keyboard layout (keymap.c).
-#define SETUP_URL "https://moemenmostafa.github.io/edge-km-setup/"
-#define HELPER_INSTALL "curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh"
+#define SETUP_URL "https://moemenmostafa.github.io/twindesk-setup/"
+#define HELPER_INSTALL "curl -fsSL https://moemenmostafa.github.io/twindesk-setup/install.sh | sh"
 #define M_CTRL 0x01
 #define M_ALT 0x04
 #define M_GUI 0x08

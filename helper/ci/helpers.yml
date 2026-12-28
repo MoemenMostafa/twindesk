@@ -1,4 +1,4 @@
-# Builds the Twindesk helpers and publishes them as one release (copied to edge-km-setup as
+# Builds the Twindesk helpers and publishes them as one release (copied to twindesk-setup as
 # .github/workflows/helpers.yml). Push a tag helper-vX.Y.Z to release; a push to any branch (or a run
 # by hand) only tests and builds. One release for all helpers: each installer downloads from
 # releases/latest.
@@ -70,4 +70,4 @@ jobs:
           gh release create "$GITHUB_REF_NAME" dist/Twindesk-mac.zip dist/twindesk-helper --latest \
             --repo "$GITHUB_REPOSITORY" \
             --title "Twindesk helpers ${GITHUB_REF_NAME#helper-v}" \
-            --notes "Install on a Mac or Linux PC: curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh"
+            --notes "Install on a Mac or Linux PC: curl -fsSL https://moemenmostafa.github.io/twindesk-setup/install.sh | sh"

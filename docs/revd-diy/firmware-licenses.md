@@ -37,5 +37,5 @@ Two files mention third-party code only as a reference, with no copied text iden
 1. No incompatible source file found, nothing removed.
 2. Firmware `.bin` files linked against ESP-IDF include Espressif's binary BT/PHY blobs. They are redistributable with ESP-IDF's terms but are not GPL-licensed. Decide whether the GPL source offer should say "except ESP-IDF components, under their own licenses".
 3. `firmware/patches/*.patch` is Apache-2.0 material inside a GPL-3.0 tree. Add a one-line note (or a `NOTICE`) before publishing.
-4. Before selling binaries: GPL-3.0 requires offering the corresponding source and the build instructions (the patch plus `release.sh`) to buyers. `esp32-revd/main/km_glue.c` also hardcodes a setup URL (`moemenmostafa.github.io/edge-km-setup`); this is not a license problem.
+4. Before selling binaries: GPL-3.0 requires offering the corresponding source and the build instructions (the patch plus `release.sh`) to buyers. `esp32-revd/main/km_glue.c` also hardcodes a setup URL (`moemenmostafa.github.io/twindesk-setup`); this is not a license problem.
 5. No per-file headers yet (by decision). The `rp2040-*` and `esp32-bt` directories are older revisions; confirm they are meant to be covered by the same GPL-3.0.

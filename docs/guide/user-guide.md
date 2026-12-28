@@ -232,7 +232,7 @@ The switch can set up a PC by itself. It types on that PC as if it were you.
 The install command is:
 
 ```sh
-curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh
+curl -fsSL https://moemenmostafa.github.io/twindesk-setup/install.sh | sh
 ```
 
 Good to know:
@@ -254,7 +254,7 @@ Good to know:
 Use the setup page on Windows, or on Linux if you do not want the helper. It does not work on a Mac:
 use the Mac helper there.
 
-Address: `https://moemenmostafa.github.io/edge-km-setup/`
+Address: `https://moemenmostafa.github.io/twindesk-setup/`
 
 1. On the PC you want to set up, press **Right Ctrl + S**. On Windows this opens the page for you.
    Otherwise open the address above in Chrome or Edge.
@@ -304,7 +304,7 @@ it up to date. There is no Windows helper yet: use the setup page there.
 Use Right Ctrl + S (see above), or open a terminal on the PC and run:
 
 ```sh
-curl -fsSL https://moemenmostafa.github.io/edge-km-setup/install.sh | sh
+curl -fsSL https://moemenmostafa.github.io/twindesk-setup/install.sh | sh
 ```
 
 You do not need administrator rights.

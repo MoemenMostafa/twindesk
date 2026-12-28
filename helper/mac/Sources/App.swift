@@ -71,8 +71,8 @@ final class MenuController: NSObject, UNUserNotificationCenterDelegate {
     private let updateItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     private var updateVersion: String?
     private var updateTimer: Timer?
-    private static let releases = "https://github.com/MoemenMostafa/edge-km-setup/releases"
-    private static let installScript = "https://moemenmostafa.github.io/edge-km-setup/install.sh"
+    private static let releases = "https://github.com/MoemenMostafa/twindesk-setup/releases"
+    private static let installScript = "https://moemenmostafa.github.io/twindesk-setup/install.sh"
     /// The lines last handed to the switch on this connection (nil: none yet).
     private var lastSent: [String]?
     private var debounce: DispatchWorkItem?

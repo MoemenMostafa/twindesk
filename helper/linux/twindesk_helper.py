@@ -14,7 +14,7 @@ import sys
 import time
 
 VERSION = "dev"  # set by the release build
-RELEASES = "https://github.com/MoemenMostafa/edge-km-setup/releases"
+RELEASES = "https://github.com/MoemenMostafa/twindesk-setup/releases"
 
 SETUP_SERVICE = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e01"
 SETUP_CHAR = "e7d4b0a0-5f1e-4c3a-9b6d-0b1e5e7a5e02"
