@@ -126,7 +126,9 @@ Paired devices reconnect by themselves when the switch starts. A Classic Bluetoo
 key press to wake it up and reconnect.
 
 To keep typing without lag, the switch stops Classic Bluetooth keyboards and mice from using their
-power-saving mode. Their batteries may run down faster than when paired with a PC.
+power-saving mode while you use them. After 10 seconds without input they may use it again. The first
+key or movement after a pause can come slightly late. Their batteries may still run down faster than
+when paired with a PC.
 
 ## Pair each PC
 
@@ -609,6 +611,9 @@ After a full flash:
 2. If that fails, open the console. Type `p` to list the paired PCs, then `d` and the number of that
    PC. Pair again from the PC.
 3. On a Mac, after Bluetooth was turned off and on, click Connect in the Bluetooth settings.
+4. On Linux, the helper connects the switch again after a drop, unless you disconnected it yourself.
+   This needs BlueZ 5.82 or newer (`bluetoothctl --version`). With an older one, click Connect in the
+   Bluetooth settings when the switch does not come back.
 
 ### The mouse scrolls instead of moving after a firmware update
 
