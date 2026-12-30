@@ -895,6 +895,7 @@ class ClipRuntime(unittest.TestCase):
         h.switch.find = lambda: h.target
         h._clip_fd, h._clip_watch, h._clip_dev, h._clip_char = None, 0, None, None
         h._clip_retry_at, h._clip_missing_logged = 0, None
+        h.rejoin = th.Rejoin()
         h._now = lambda: t[0]
         h.last_sent = ["x"]
         h.lines = lambda: ["x"]
@@ -951,6 +952,169 @@ class ClipRuntime(unittest.TestCase):
         self.assertEqual(h.GLib.timers, [])
         h._menu_action("clip")
         self.assertEqual(th.load_conf(h.conf).get("clipboard"), "on")
+
+
+SW = "/org/bluez/hci0/dev_X"
+
+
+class RejoinTests(unittest.TestCase):
+    """When the helper asks Bluetooth to connect a dropped switch again (BlueZ gives up on its own
+    after some disconnect reasons)."""
+
+    def test_waits_a_little_then_tries_again_less_and_less_often(self):
+        r = th.Rejoin()
+        self.assertIsNone(r.due(0))
+        r.dropped(SW, "org.bluez.Reason.Unknown", 100)
+        self.assertIsNone(r.due(102))  # BlueZ's own reconnect takes about 1 s
+        self.assertEqual(r.due(103), SW)
+        tries, t = [], 103
+        while len(tries) < 6:
+            if r.due(t):
+                tries.append(t)
+                r.started(t)
+                r.finished()
+            t += 1
+        self.assertEqual([b - a for a, b in zip(tries, tries[1:])], [15, 30, 60, 60, 60])
+
+    def test_one_attempt_at_a_time(self):
+        r = th.Rejoin()
+        r.dropped(SW, "org.bluez.Reason.Timeout", 0)
+        r.started(5)
+        self.assertIsNone(r.due(500))
+        r.finished()
+        self.assertEqual(r.due(500), SW)
+
+    def test_left_alone_when_this_pc_disconnected_it(self):
+        r = th.Rejoin()
+        r.dropped(SW, "org.bluez.Reason.Local", 0)
+        self.assertIsNone(r.due(1000))
+        r.dropped(SW, "org.bluez.Reason.Timeout", 0)
+        r.dropped(SW, "org.bluez.Reason.Local", 10)  # came back, then disconnected by hand
+        self.assertIsNone(r.due(1000))
+
+    def test_every_other_reason_is_a_drop(self):
+        for reason in ("Unknown", "Timeout", "Remote", "Authentication", "Suspend"):
+            r = th.Rejoin()
+            r.dropped(SW, "org.bluez.Reason." + reason, 0)
+            self.assertEqual(r.due(3), SW, reason)
+
+    def test_our_own_failed_attempt_is_not_the_user(self):
+        r = th.Rejoin()
+        r.dropped(SW, "org.bluez.Reason.Unknown", 0)
+        r.started(3)
+        r.dropped(SW, "org.bluez.Reason.Local", 5)  # BlueZ gave our attempt up
+        r.finished()
+        self.assertEqual(r.due(18), SW)
+
+    def test_a_drop_during_the_retries_keeps_their_pace(self):
+        r = th.Rejoin()
+        r.dropped(SW, "org.bluez.Reason.Unknown", 0)
+        r.started(3)
+        r.dropped(SW, "org.bluez.Reason.Authentication", 4)  # connected for a moment, refused
+        r.finished()
+        self.assertIsNone(r.due(17))
+        self.assertEqual(r.due(18), SW)
+
+    def test_back_again_ends_it(self):
+        r = th.Rejoin()
+        r.dropped(SW, "org.bluez.Reason.Timeout", 0)
+        r.back()
+        self.assertIsNone(r.due(1000))
+
+
+class RejoinRuntime(unittest.TestCase):
+    def _helper(self, state):
+        class Sw:
+            calls = []
+
+            def find(self):
+                return None
+
+            def is_switch(self, path):
+                return path == SW
+
+            def may_rejoin(self, path):
+                return state[0]
+
+            def connect(self, path, done):
+                self.calls.append(path)
+                self.done = done
+
+        h = object.__new__(th.Helper)
+        h.switch, h.rejoin, h.target = Sw(), th.Rejoin(), None
+        Sw.calls = []
+        t, logs = [0.0], []
+        h._now = lambda: t[0]
+        h.check = lambda: True
+        old = th.log
+        th.log = logs.append
+        self.addCleanup(setattr, th, "log", old)
+        return h, t, logs
+
+    def test_connects_a_dropped_switch_and_says_why(self):
+        h, t, logs = self._helper([True])
+        h._dropped(SW, "org.bluez.Reason.Unknown")
+        self.assertIn("Unknown", logs[-1])
+        h.every_check()
+        self.assertEqual(h.switch.calls, [])
+        t[0] = 5
+        h.every_check()
+        self.assertEqual(h.switch.calls, [SW])
+        t[0] = 60
+        h.every_check()  # the first attempt still runs
+        self.assertEqual(h.switch.calls, [SW])
+        h.switch.done("Host is down")
+        self.assertIn("Host is down", logs[-1])
+        h.every_check()
+        self.assertEqual(h.switch.calls, [SW, SW])
+        h.switch.done(None)
+
+    def test_other_devices_and_a_forgotten_switch_are_left_alone(self):
+        state = [True]
+        h, t, logs = self._helper(state)
+        h._dropped("/org/bluez/hci0/dev_HEADSET", "org.bluez.Reason.Timeout")
+        self.assertEqual(logs, [])
+        h._dropped(SW, "org.bluez.Reason.Timeout")
+        state[0] = False  # forgotten, connected by itself, or Bluetooth off
+        t[0] = 5
+        h.every_check()
+        self.assertEqual(h.switch.calls, [])
+        state[0] = True  # Bluetooth on again
+        h.every_check()
+        self.assertEqual(h.switch.calls, [SW])
+
+    def test_a_switch_found_again_ends_the_retries(self):
+        h, t, logs = self._helper([True])
+        h._dropped(SW, "org.bluez.Reason.Timeout")
+        h.target, h._clip_fd = (SW, "Twindesk PC 1", SW + "/c"), 3
+        h.every_check()
+        h.target = None
+        t[0] = 100
+        h.every_check()
+        self.assertEqual(h.switch.calls, [])
+
+
+class SwitchDevice(unittest.TestCase):
+    def test_which_device_may_be_connected_again(self):
+        good = {"Paired": True, "Connected": False, "Name": "Twindesk PC 1", "UUIDs": [th.SETUP_SERVICE.upper()],
+                "Adapter": "/org/bluez/hci0"}
+        on = {"/org/bluez/hci0": {"org.bluez.Adapter1": {"Powered": True}}}
+
+        def objs(**change):
+            return dict(on, **{SW: {"org.bluez.Device1": dict(good, **change)}})
+        self.assertTrue(th.may_rejoin(objs(), SW))
+        self.assertFalse(th.may_rejoin(objs(Paired=False), SW))
+        self.assertFalse(th.may_rejoin(objs(Connected=True), SW))
+        self.assertFalse(th.may_rejoin(objs(Blocked=True), SW))
+        self.assertFalse(th.may_rejoin(objs(UUIDs=[]), SW))
+        self.assertFalse(th.may_rejoin(objs(Name="Twindesk setup"), SW))
+        self.assertFalse(th.may_rejoin(on, SW))
+        self.assertTrue(th.is_switch(objs(Connected=True).get(SW)))
+        self.assertFalse(th.is_switch(objs(UUIDs=[]).get(SW)))
+        self.assertFalse(th.is_switch(None))
+        off = objs()
+        off["/org/bluez/hci0"] = {"org.bluez.Adapter1": {"Powered": False}}
+        self.assertFalse(th.may_rejoin(off, SW))
 
 
 if __name__ == "__main__":

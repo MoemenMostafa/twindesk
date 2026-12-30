@@ -3,7 +3,7 @@
 that a helper runs here), over the Bluetooth link the PC already has to "Twindesk PC n".
 
 Writes setup lines without response to the switch's setup characteristic; never reads, pairs or
-disconnects. Once a day it looks for a newer release and, if there is one, replaces itself and
+disconnects. When the link to the switch drops, it asks Bluetooth to connect it again. Once a day it looks for a newer release and, if there is one, replaces itself and
 restarts. The pure part (the lines, the update logic) is importable without PyGObject, for tests.
 """
 import ast
@@ -667,6 +667,62 @@ class SignalWatch:
         return self._line("Keyboard", self._kbd)
 
 
+REJOIN_AFTER_S = 3           # BlueZ's own reconnect, when it makes one, takes about 1 s
+REJOIN_EVERY_S = (15, 30, 60)  # then between tries; the last one repeats
+
+
+class Rejoin:
+    """Which switch to connect again, and when. BlueZ reconnects by itself only after some disconnect
+    reasons (5.85, att_disconnected_cb: timeout, ended by either side); after any other the switch
+    stays away until someone clicks Connect. A switch this PC disconnected itself is left alone.
+    BlueZ before 5.82 gives no reasons, so there dropped() is never called and nothing changes."""
+
+    def __init__(self):
+        self.back()
+
+    def back(self):
+        """The switch is connected, or the user wants it left alone."""
+        self.path, self._next, self._tries, self._busy = None, 0, 0, False
+
+    def dropped(self, path, reason, now):
+        if self._busy:
+            return  # our own attempt ending, whatever the reason says
+        if reason == "org.bluez.Reason.Local":
+            if path == self.path or self.path is None:
+                self.back()
+        elif path != self.path:
+            self.back()
+            self.path, self._next = path, now + REJOIN_AFTER_S
+
+    def due(self, now):
+        return self.path if self.path and not self._busy and now >= self._next else None
+
+    def started(self, now):
+        self._next = now + REJOIN_EVERY_S[min(self._tries, len(REJOIN_EVERY_S) - 1)]
+        self._tries += 1
+        self._busy = True
+
+    def finished(self):
+        self._busy = False
+
+
+def is_switch(ifs):
+    """BlueZ's interfaces of one object: is it a Twindesk PC slot (not the setup device)?"""
+    d = (ifs or {}).get("org.bluez.Device1") or {}
+    return (SETUP_SERVICE in [u.lower() for u in d.get("UUIDs", [])]
+            and (d.get("Name") or d.get("Alias") or "") != "Twindesk setup")
+
+
+def may_rejoin(objs, path):
+    """BlueZ's objects: may the helper connect this device now? Never one that would have to pair."""
+    ifs = objs.get(path)
+    if not is_switch(ifs):
+        return False
+    d = ifs["org.bluez.Device1"]
+    adapter = objs.get(d.get("Adapter"), {}).get("org.bluez.Adapter1", {})
+    return bool(d.get("Paired") and not d.get("Connected") and not d.get("Blocked") and adapter.get("Powered"))
+
+
 def read_signal_cases(path):
     """helper/signal-cases.txt: (packet cases, watch cases) as dicts (see the file's header for the format)."""
     def reading(t):
@@ -932,6 +988,36 @@ class Switch:
         self._say_once("no switch connected")
         return None
 
+    def _objects(self):
+        """BlueZ's objects; {} while it can't be reached."""
+        from gi.repository import Gio, GLib
+        try:
+            return self.bus.call_sync("org.bluez", "/", "org.freedesktop.DBus.ObjectManager",
+                                      "GetManagedObjects", None, None, Gio.DBusCallFlags.NONE,
+                                      3000, None).unpack()[0]
+        except GLib.Error:
+            return {}
+
+    def is_switch(self, path):
+        return is_switch(self._objects().get(path))
+
+    def may_rejoin(self, path):
+        return may_rejoin(self._objects(), path)
+
+    def connect(self, path, done):
+        """Asks BlueZ to connect a paired device; done(None), or done(the error) when it didn't."""
+        from gi.repository import Gio, GLib
+
+        def answered(bus, result):
+            try:
+                bus.call_finish(result)
+            except GLib.Error as e:
+                done(e.message)
+            else:
+                done(None)
+        self.bus.call("org.bluez", path, "org.bluez.Device1", "Connect", None, None,
+                      Gio.DBusCallFlags.NONE, 60000, None, answered)
+
     def write(self, char_path, line):
         """One line, written without response. False when BlueZ refused it."""
         from gi.repository import Gio, GLib
@@ -983,8 +1069,9 @@ class Switch:
         self.bus.call("org.bluez", char_path, "org.bluez.GattCharacteristic1", "WriteValue", args,
                       None, Gio.DBusCallFlags.NONE, 3000, None, done)
 
-    def watch(self, on_change):
-        """Calls on_change when a Bluetooth device connects, disconnects or finishes discovery."""
+    def watch(self, on_change, on_drop):
+        """Calls on_change when a Bluetooth device connects, disconnects or finishes discovery, and
+        on_drop(path, reason) for each disconnect (BlueZ 5.82 and newer)."""
         if self.bus is None:
             return
 
@@ -995,6 +1082,8 @@ class Switch:
 
         self.bus.signal_subscribe("org.bluez", "org.freedesktop.DBus.Properties", "PropertiesChanged",
                                   None, None, 0, changed)
+        self.bus.signal_subscribe("org.bluez", "org.bluez.Device1", "Disconnected", None, None, 0,
+                                  lambda _b, _s, path, _i, _n, params: on_drop(path, params.unpack()[0]))
 
 
 SNI_XML = """<node>
@@ -1306,6 +1395,7 @@ class Helper:
         self._signal_at = 0  # _now() of the last signal packet
         self.tray = Tray(self._menu_action)
         self.loop = None
+        self.rejoin = Rejoin()
         self.clip = ClipShare(enabled=load_conf(self.conf).get("clipboard", "on") != "off")
         self.agent = None
         self._agent_tries = 0
@@ -1402,12 +1492,34 @@ class Helper:
         notifications again if they were lost (a hangup, or the characteristic only appeared after
         the switch's Service Changed, as on the first connection after an update)."""
         if not self.target:
+            self._rejoin_step()
             return self.check()
+        self.rejoin.back()
         if self._clip_fd is None and self._now() >= self._clip_retry_at:
             self._clip_drop()
             self._clip_connect(self.target[0])
             self._update_tray()
         return True
+
+    def _dropped(self, path, reason):
+        if not self.switch.is_switch(path):
+            return
+        log("the switch disconnected (%s)" % reason.rpartition(".")[2])
+        self.rejoin.dropped(path, reason, self._now())
+
+    def _rejoin_step(self):
+        """The switch is away: connect it again when it is time to (Rejoin)."""
+        path = self.rejoin.due(self._now())
+        if not path or not self.switch.may_rejoin(path):
+            return
+        log("connecting the switch again")
+        self.rejoin.started(self._now())
+
+        def done(error):
+            self.rejoin.finished()
+            if error:
+                log("the switch didn't connect: %s" % error)
+        self.switch.connect(path, done)
 
     def tick(self):
         """Every 30 s: the full set when something changed, else the hello alone."""
@@ -1598,7 +1710,7 @@ class Helper:
         self.tray.start()
         self._start_agent()
         self.check()
-        self.switch.watch(self._bt_changed)
+        self.switch.watch(self._bt_changed, self._dropped)
         self.GLib.timeout_add_seconds(CHECK_S, self.every_check)
         self.GLib.timeout_add_seconds(HELLO_S, self.tick)
 
