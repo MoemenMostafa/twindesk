@@ -37,6 +37,7 @@ typedef struct {
     uint16_t out_len;
     uint8_t last_kbd[7];            // mods + keys[6]
     uint16_t last_cons;
+    uint8_t last_btn;
 } slot_rt_t;
 
 typedef enum { REQ_PAIR, REQ_FORGET } req_t;
@@ -195,7 +196,11 @@ void bt_hid_set_leds(uint8_t bits) {
 // ---------------------------------------------------------------- open / close / input
 
 // Rev D (esp32-revd) overrides this to tune a link as it opens (e.g. no sniff mode for a mouse).
-__attribute__((weak)) void bt_hid_open_hook(const uint8_t bda[6], uint8_t transport, bool kbd_leds) {}
+__attribute__((weak)) void bt_hid_open_hook(int slot, const uint8_t bda[6], uint8_t transport, bool kbd_leds) {}
+// Rev D overrides these to let a Classic device save power while nothing comes from it. held: a key or
+// button is down after this report.
+__attribute__((weak)) void bt_hid_input_hook(int slot, bool held) { (void)slot; (void)held; }
+__attribute__((weak)) void bt_hid_close_hook(int slot) { (void)slot; }
 // Rev D overrides this to learn each device's vendor ID by its source (an Apple keyboard keeps its Cmd key).
 __attribute__((weak)) void bt_hid_vendor_hook(uint8_t src, uint16_t vendor) { (void)src; (void)vendor; }
 // Rev D overrides this to tell a dropped keyboard or mouse from a sleeping one (the PC lights' dark wink).
@@ -266,7 +271,7 @@ static void on_open(esp_hidh_dev_t *dev) {
 
     bt_hid_vendor_hook(KM_SRC_BT(slot), vendor);
     bt_hid_slot_hook(slot, BT_HID_SLOT_OPEN);
-    bt_hid_open_hook(bda, (uint8_t)tr, n.has_out);
+    bt_hid_open_hook(slot, bda, (uint8_t)tr, n.has_out);
 
     if (n.has_out) {
         led_target_t t = {dev, n.out_map, n.out_id, n.out_len};
@@ -286,6 +291,7 @@ static void on_close(esp_hidh_dev_t *dev) {
     if (slot < 0) return;
     bt_hid_slot_hook(slot, BT_HID_SLOT_CLOSE);
     ESP_LOGI(TAG, "slot %d closed", slot);
+    bt_hid_close_hook(slot);
     uint8_t src = KM_SRC_BT(slot);
     link_send(KM_T_SRC_GONE, &src, 1);
     send_count_if_changed();
@@ -294,7 +300,7 @@ static void on_close(esp_hidh_dev_t *dev) {
 static void on_input(esp_hidh_dev_t *dev, uint16_t map_index, uint16_t report_id, esp_hid_usage_t usage,
                      const uint8_t *data, uint16_t len) {
     uint8_t kbd[8], mouse[8], cons[3];
-    bool send_kbd = false, send_mouse = false, send_cons = false;
+    bool send_kbd = false, send_mouse = false, send_cons = false, input = false, held = false;
 
     xSemaphoreTake(s_lock, portMAX_DELAY);
     int slot = slot_by_dev_locked(dev);
@@ -346,6 +352,7 @@ static void on_input(esp_hidh_dev_t *dev, uint16_t map_index, uint16_t report_id
             }
         }
         if (res.has_mouse) {
+            r->last_btn = res.buttons;
             mouse[0] = src;
             mouse[1] = res.buttons;
             km_put16(&mouse[2], res.dx);
@@ -360,8 +367,13 @@ static void on_input(esp_hidh_dev_t *dev, uint16_t map_index, uint16_t report_id
             km_put16(&cons[1], res.consumer);
             send_cons = true;
         }
+        input = true;
+        held = r->last_btn || r->last_cons;
+        for (size_t i = 0; i < sizeof(r->last_kbd); i++) held |= r->last_kbd[i] != 0;
     }
     xSemaphoreGive(s_lock);
+
+    if (input) bt_hid_input_hook(slot, held);
 
     if (send_kbd) link_send(KM_T_KBD, kbd, sizeof(kbd));
     if (send_mouse) link_send(KM_T_MOUSE, mouse, sizeof(mouse));

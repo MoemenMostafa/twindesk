@@ -57,3 +57,11 @@ bool ptr_track_due(const ptr_track_t *k, int32_t x, int32_t y, int32_t sent_x, i
 // Relative reports carry 16 bits per axis (+-32767): the next step from *sent towards target, with
 // *sent moved by it. What doesn't fit goes out on the next call.
 int16_t ptr_track_rel_step(int32_t target, int32_t *sent);
+
+// Smoothing off, relative: the next report's step from the sums (x, y) not sent yet, counted as sent
+// at once so two tasks never send the same move; a refused report is put back (sent -= step). Sums that
+// have all gone out start at 0 again. Returns false when nothing waits.
+bool ptr_raw_take(int32_t *x, int32_t *y, int32_t *sent_x, int32_t *sent_y, int16_t *dx, int16_t *dy);
+
+// A helper's setup line "smooth on|off" ("Smooth pointer" in its menu): 1 on, 0 off, -1 not that line.
+int ptr_smooth_line(const char *line);

@@ -50,7 +50,7 @@ final class MenuController: NSObject, UNUserNotificationCenterDelegate {
     private let sendItem = NSMenuItem(title: "Send setup now", action: nil, keyEquivalent: "")
     private let leftItem = NSMenuItem(title: "Other PC is on the left", action: nil, keyEquivalent: "")
     private let rightItem = NSMenuItem(title: "Other PC is on the right", action: nil, keyEquivalent: "")
-    /// Off by default, saved as "smoothPointer" (see smoothItemState).
+    /// Saved apart for one and for several screens (see smoothOn, smoothKey).
     private let smoothItem = NSMenuItem(title: "Smooth pointer", action: nil, keyEquivalent: "")
     private let loginItem = NSMenuItem(title: "Start at login", action: nil, keyEquivalent: "")
     private let clipItem = NSMenuItem(title: "Share clipboard", action: nil, keyEquivalent: "")
@@ -201,10 +201,7 @@ final class MenuController: NSObject, UNUserNotificationCenterDelegate {
         let side = defaults.string(forKey: "otherSide")
         leftItem.state = side == "left" ? .on : .off
         rightItem.state = side == "right" ? .on : .off
-        let smooth = smoothItemState(screenCount: screens.count, smooth: defaults.bool(forKey: "smoothPointer"))
-        smoothItem.state = smooth.on ? .on : .off
-        smoothItem.isEnabled = smooth.canChange
-        smoothItem.toolTip = smooth.canChange ? nil : "Always on with more than one screen"
+        smoothItem.state = smoothOn(screenCount: screens.count, saved: savedSmooth(screens.count)) ? .on : .off
         loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
         clipItem.state = share.enabled ? .on : .off
         clipLine.title = share.status()
@@ -237,10 +234,16 @@ final class MenuController: NSObject, UNUserNotificationCenterDelegate {
         sendScreens(force: true)
     }
 
+    /// The user's "Smooth pointer" choice for this many screens; nil when they never made one.
+    private func savedSmooth(_ screenCount: Int) -> Bool? {
+        return defaults.object(forKey: smoothKey(screenCount: screenCount)) as? Bool
+    }
+
     @objc private func toggleSmooth() {
-        let on = !defaults.bool(forKey: "smoothPointer")
-        defaults.set(on, forKey: "smoothPointer")
-        twindeskLog("smooth pointer \(on ? "on" : "off")")
+        let count = NSScreen.screens.count
+        let on = !smoothOn(screenCount: count, saved: savedSmooth(count))
+        defaults.set(on, forKey: smoothKey(screenCount: count))
+        twindeskLog("smooth pointer \(on ? "on" : "off"), \(count) screen(s)")
         sendScreens(force: true)
     }
 
@@ -451,9 +454,10 @@ final class MenuController: NSObject, UNUserNotificationCenterDelegate {
     /// Sends the lines unless they are what this connection already got. True when it sent them.
     @discardableResult
     private func sendScreens(force: Bool) -> Bool {
-        let lines = setupLines(screens: currentScreens(), side: defaults.string(forKey: "otherSide"), version: version,
+        let screens = currentScreens()
+        let lines = setupLines(screens: screens, side: defaults.string(forKey: "otherSide"), version: version,
                                speed: speedSetting(UserDefaults.standard.object(forKey: "com.apple.mouse.scaling")),
-                               layout: currentLayout(), smooth: defaults.bool(forKey: "smoothPointer"))
+                               layout: currentLayout(), smooth: savedSmooth(screens.count))
         if !force, let last = lastSent, last == lines {
             updateMenu()
             return false

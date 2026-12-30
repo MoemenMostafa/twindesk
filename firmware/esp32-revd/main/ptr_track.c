@@ -209,3 +209,14 @@ int16_t ptr_track_rel_step(int32_t target, int32_t *sent) {
     *sent += d;
     return (int16_t)d;
 }
+
+bool ptr_raw_take(int32_t *x, int32_t *y, int32_t *sent_x, int32_t *sent_y, int16_t *dx, int16_t *dy) {
+    *dx = ptr_track_rel_step(*x, sent_x);
+    *dy = ptr_track_rel_step(*y, sent_y);
+    if (*x == *sent_x && *y == *sent_y) *x = *y = *sent_x = *sent_y = 0;
+    return *dx || *dy;
+}
+
+int ptr_smooth_line(const char *line) {
+    return !strcmp(line, "smooth on") ? 1 : !strcmp(line, "smooth off") ? 0 : -1;
+}

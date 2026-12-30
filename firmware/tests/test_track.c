@@ -294,7 +294,40 @@ static void nothing_due_after_any_stroke(void) {
     near("due: ... and overshoots were kept in them", kept > 0, 1, 0);
 }
 
+// Smoothing off: moves go out as they come, or summed while the link is full. None lost or sent twice.
+static void raw_moves_keep_the_total(void) {
+    int32_t x = 5, y = -3, sx = 0, sy = 0;
+    int16_t dx = 0, dy = 0;
+    near("raw: something to send", ptr_raw_take(&x, &y, &sx, &sy, &dx, &dy), 1, 0);
+    near("raw: the whole move, x", dx, 5, 0);
+    near("raw: the whole move, y", dy, -3, 0);
+    near("raw: taken once", ptr_raw_take(&x, &y, &sx, &sy, &dx, &dy), 0, 0);
+    x += 100000;  // piled up while the link was full: more than one report holds
+    long total = 0;
+    int reports = 0;
+    while (ptr_raw_take(&x, &y, &sx, &sy, &dx, &dy)) { total += dx; reports++; }
+    near("raw: 100000 piled up, all of it", total, 100000, 0);
+    near("raw: ... in 4 reports", reports, 4, 0);
+    near("raw: sums back at 0, so they never overflow", x || y || sx || sy, 0, 0);
+    x += 7;
+    ptr_raw_take(&x, &y, &sx, &sy, &dx, &dy);
+    sx -= dx; sy -= dy;  // the stack refused that report: it is put back
+    x += 2;
+    ptr_raw_take(&x, &y, &sx, &sy, &dx, &dy);
+    near("raw: a refused move goes out with the next", dx, 9, 0);
+}
+
+static void smooth_lines(void) {
+    near("line: smooth on", ptr_smooth_line("smooth on"), 1, 0);
+    near("line: smooth off", ptr_smooth_line("smooth off"), 0, 0);
+    near("line: another value is ignored", ptr_smooth_line("smooth of"), -1, 0);
+    near("line: no value is ignored", ptr_smooth_line("smooth"), -1, 0);
+    near("line: another line", ptr_smooth_line("pointer rel"), -1, 0);
+}
+
 int main(void) {
+    raw_moves_keep_the_total();
+    smooth_lines();
     steady_follows_delayed();
     gap_keeps_moving();
     bridge_eases_off();

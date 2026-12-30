@@ -137,7 +137,9 @@ Paired devices reconnect by themselves when the switch starts. A Classic Bluetoo
 key press to wake it up and reconnect.
 
 To keep typing without lag, the switch stops Classic Bluetooth keyboards and mice from using their
-power-saving mode. Their batteries may run down faster than when paired with a PC.
+power-saving mode while you use them. After 10 seconds without input they may use it again. The first
+key or movement after a pause can come slightly late. Their batteries may still run down faster than
+when paired with a PC.
 
 ## Pair each PC
 
@@ -303,7 +305,10 @@ it up to date. There is no Windows helper yet: use the setup page there.
   nothing to install.
 - On a Mac with one screen, the switch places the pointer itself, without smoothing. To let the Mac move
   the pointer and the switch smooth over small gaps in the mouse's Bluetooth signal, turn **Smooth
-  pointer** on in the helper's menu. With several screens it is always on.
+  pointer** on in the helper's menu.
+- On a Mac with several screens, the Mac always moves the pointer, and the switch smooths it. If you
+  like it more direct, turn **Smooth pointer** off. The helper remembers this apart from your choice
+  for one screen.
 - On Linux, the PC moves the pointer and the switch smooths over small gaps in the mouse's Bluetooth
   signal. To let the switch place the pointer itself, without smoothing, turn **Smooth pointer** off
   in the helper's menu.
@@ -348,7 +353,7 @@ On Linux:
 | Open Bluetooth settings… | yes | | Shows when the Mac has not allowed Bluetooth for Twindesk. |
 | Send setup now | yes | yes | Sends everything to the switch again. |
 | Other PC is on the left / right | yes | yes | Tells the switch where the other PC's screen is. |
-| Smooth pointer | yes | yes | On: the switch smooths the pointer's movement. Off: it places the pointer directly. On Linux it starts on. On a Mac it starts off, and with more than one screen it is always on. Try the other one if the pointer feels jumpy or overshoots. The pointer may jump to a screen edge once when you change it. |
+| Smooth pointer | yes | yes | On: the switch smooths the pointer's movement. Off: it places the pointer directly. On Linux it starts on. On a Mac it starts off with one screen and on with several, and each keeps its own choice. Try the other one if the pointer feels jumpy or overshoots. The pointer may jump to a screen edge once when you change it. |
 | Start at login | yes | | Turns the start at login on or off. |
 | Quit Twindesk | yes | yes | Stops the helper. |
 
@@ -617,6 +622,9 @@ After a full flash:
 2. If that fails, open the console. Type `p` to list the paired PCs, then `d` and the number of that
    PC. Pair again from the PC.
 3. On a Mac, after Bluetooth was turned off and on, click Connect in the Bluetooth settings.
+4. On Linux, the helper connects the switch again after a drop, unless you disconnected it yourself.
+   This needs BlueZ 5.82 or newer (`bluetoothctl --version`). With an older one, click Connect in the
+   Bluetooth settings when the switch does not come back.
 
 ### The mouse scrolls instead of moving after a firmware update
 
