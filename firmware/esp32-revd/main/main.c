@@ -6,6 +6,7 @@
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "driver/gpio.h"
@@ -22,6 +23,7 @@
 #include "bt_hid.h"
 #include "devices.h"
 #include "hogp.h"
+#include "idle_power.h"
 #if CONFIG_KM_PCS_VIA_C3
 #include "setup_dev.h"
 #endif
@@ -125,26 +127,150 @@ typedef struct {
 extern uint8_t BTM_SetQoS(uint8_t *bd, flow_spec_t *flow, void (*cb)(void *));
 static void qos_done(void *p) {
     const qos_cmpl_t *q = p;
-    ESP_LOGI("main", "mouse QoS: status %d, latency %lu us", q->status, (unsigned long)q->flow.latency);
+    static uint32_t n;  // asked for again after each power saving: log the first few
+    if (++n <= 5 || q->status) ESP_LOGI("main", "mouse QoS: status %d, latency %lu us", q->status, (unsigned long)q->flow.latency);
 }
 
-// A Classic mouse went into sniff mode (8.75 ms) and its reports reached us unevenly: 25 % more
-// than 15 ms apart, felt as stutter on Linux (and lag on the Mac, which smooths it). A Classic
-// keyboard in sniff (22.5 ms) typed with visible lag on both PCs (bench, 2026-12-13; same lag next
-// to the board, gone without sniff). So no Classic device sniffs: it costs the keyboard some battery,
-// which a switch at the desk can afford. Only the mouse gets the 2.5 ms polling QoS.
-void bt_hid_open_hook(const uint8_t bda[6], uint8_t transport, bool kbd_leds) {
+// Power saving (sniff mode) for Classic keyboards and mice. In use none: a Classic mouse in sniff
+// (8.75 ms) reached us unevenly: 25 % of its reports more than 15 ms apart, felt as stutter on Linux
+// (and lag on the Mac, which smooths it); a Classic keyboard in sniff (22.5 ms) typed with visible lag
+// on both PCs (bench, 2026-12-13; same lag next to the board, gone without sniff). But always awake
+// drained their batteries (owner, 2026-12-30). So a device may sniff once nothing has come from it for
+// IP_IDLE_MS, and its first input ends that. idle_power.c decides; everything that touches Bluedroid's
+// power manager runs in its own BTU task (power_step), which isn't locked against other tasks.
+typedef struct {
+    uint16_t max, min, attempt, timeout;  // slots of 0.625 ms
+    uint8_t mode;
+} pm_pwr_md_t;  // tBTM_PM_PWR_MD
+extern uint8_t BTM_SetPowerMode(uint8_t pm_id, uint8_t *bda, pm_pwr_md_t *mode);
+extern uint8_t BTM_ReadPowerMode(uint8_t *bda, uint8_t *mode);
+extern void *btu_get_current_thread(void);
+extern bool osi_thread_post(void *thread, void (*func)(void *), void *context, int queue_idx, uint32_t timeout);
+#define PM_SET_ONLY_ID 0x80
+#define PM_FORCE       0x10
+#define PM_ACTIVE      0
+#define PM_SNIFF       2
+#define HCI_ENABLE_SNIFF_MODE 0x0004
+
+static portMUX_TYPE s_ip_mux = portMUX_INITIALIZER_UNLOCKED;  // s_ip, s_ip_link's bda and mouse
+static idle_dev_t s_ip[DEV_MAX];
+static struct {
+    uint8_t bda[6];
+    bool mouse;
+    bool may_sniff;    // the link policy as last set
+    bool slept;        // was in sniff since the policy allowed it
+    volatile bool sniffing;
+    volatile uint32_t naps;
+} s_ip_link[DEV_MAX];
+static volatile uint32_t s_ip_idle_ms = IP_IDLE_MS;  // console I<seconds>
+static volatile uint32_t s_ip_settle;                // look at the links every 100 ms until then
+static volatile bool s_ip_posted;
+
+static uint32_t ip_now(void) { return (uint32_t)(esp_timer_get_time() / 1000); }
+
+static void mouse_qos(uint8_t *b) {
+    flow_spec_t f = {.service_type = 2 /* guaranteed */, .token_rate = 1000, .peak_bandwidth = 0,
+                     .latency = 2500, .delay_variation = 0xFFFFFFFF};
+    BTM_SetQoS(b, &f, qos_done);
+}
+
+static void power_step(void *arg) {  // in the BTU task
+    (void)arg;
+    s_ip_posted = false;
+    for (int i = 0; i < DEV_MAX; i++) {
+        uint8_t b[6], raw;
+        taskENTER_CRITICAL(&s_ip_mux);
+        bool open = s_ip[i].open, mouse = s_ip_link[i].mouse;
+        memcpy(b, s_ip_link[i].bda, 6);
+        taskEXIT_CRITICAL(&s_ip_mux);
+        if (!open || BTM_ReadPowerMode(b, &raw) != 0) continue;
+        idle_mode_t mode = raw == PM_ACTIVE ? IP_ACTIVE : raw == PM_SNIFF ? IP_SNIFF : IP_CHANGING;
+        taskENTER_CRITICAL(&s_ip_mux);
+        idle_do_t todo = idle_step(&s_ip[i], mode);
+        bool saving = s_ip[i].saving;
+        taskEXIT_CRITICAL(&s_ip_mux);
+        if (mode == IP_SNIFF && !s_ip_link[i].sniffing) s_ip_link[i].naps++;
+        s_ip_link[i].sniffing = mode == IP_SNIFF;
+        if (mode == IP_SNIFF) s_ip_link[i].slept = true;
+        if (saving && !s_ip_link[i].may_sniff) {  // before asking; the device may also ask by itself
+            uint16_t policy = HCI_ENABLE_MASTER_SLAVE_SWITCH | HCI_ENABLE_SNIFF_MODE;
+            BTM_SetLinkPolicy(b, &policy);
+            s_ip_link[i].may_sniff = true;
+        }
+        if (todo == IP_ASK_SNIFF) {
+            pm_pwr_md_t md = {.max = 36, .min = 18, .attempt = 4, .timeout = 1, .mode = PM_SNIFF | PM_FORCE};  // 11-22.5 ms
+            BTM_SetPowerMode(PM_SET_ONLY_ID, b, &md);
+        } else if (todo == IP_END_SNIFF) {
+            pm_pwr_md_t md = {.mode = PM_ACTIVE | PM_FORCE};
+            BTM_SetPowerMode(PM_SET_ONLY_ID, b, &md);
+        } else if (!saving && mode == IP_ACTIVE && s_ip_link[i].may_sniff) {  // awake again
+            uint16_t policy = HCI_ENABLE_MASTER_SLAVE_SWITCH;
+            BTM_SetLinkPolicy(b, &policy);
+            if (mouse && s_ip_link[i].slept) mouse_qos(b);
+            s_ip_link[i].may_sniff = s_ip_link[i].slept = false;
+        }
+    }
+}
+
+static void power_post(void) {
+    if (s_ip_posted) return;
+    s_ip_posted = true;
+    void *btu = btu_get_current_thread();
+    if (!btu || !osi_thread_post(btu, power_step, NULL, 0, 0)) s_ip_posted = false;  // the timer tries again
+}
+
+static void power_tick(void *arg) {  // every 100 ms
+    (void)arg;
+    static int n;
+    uint32_t now = ip_now(), idle = s_ip_idle_ms;
+    bool changed = false;
+    taskENTER_CRITICAL(&s_ip_mux);
+    for (int i = 0; i < DEV_MAX; i++) changed |= idle_tick(&s_ip[i], now, idle);
+    taskEXIT_CRITICAL(&s_ip_mux);
+    if (changed) s_ip_settle = now + 3000;
+    if ((int32_t)(s_ip_settle - now) > 0 || ++n % 10 == 0) power_post();
+}
+
+void bt_hid_input_hook(int slot, bool held) {
+    uint32_t now = ip_now();
+    taskENTER_CRITICAL(&s_ip_mux);
+    bool wake = idle_input(&s_ip[slot], held, now);
+    taskEXIT_CRITICAL(&s_ip_mux);
+    if (!wake) return;
+    s_ip_settle = now + 3000;
+    power_post();
+}
+
+void bt_hid_close_hook(int slot) {
+    taskENTER_CRITICAL(&s_ip_mux);
+    idle_close(&s_ip[slot]);
+    taskEXIT_CRITICAL(&s_ip_mux);
+    s_ip_link[slot].sniffing = false;
+}
+
+static void power_print(void) {
+    for (int i = 0; i < DEV_MAX; i++)
+        if (s_ip[i].open)
+            printf("  %s (slot %d): %s, saved power %lu times\n", s_ip_link[i].mouse ? "mouse" : "keyboard", i,
+                   s_ip_link[i].sniffing ? "saving power" : "awake", (unsigned long)s_ip_link[i].naps);
+}
+
+// Only the mouse gets the 2.5 ms polling QoS; keyboards the default polling.
+void bt_hid_open_hook(int slot, const uint8_t bda[6], uint8_t transport, bool kbd_leds) {
     if (transport != ESP_HID_TRANSPORT_BT) return;
     uint16_t policy = HCI_ENABLE_MASTER_SLAVE_SWITCH;
     uint8_t b[6];
     memcpy(b, bda, 6);
     uint8_t st = BTM_SetLinkPolicy(b, &policy);
-    ESP_LOGI("main", "%s %02x:%02x:%02x:%02x:%02x:%02x: sniff mode off (%d)", kbd_leds ? "keyboard" : "mouse",
+    ESP_LOGI("main", "%s %02x:%02x:%02x:%02x:%02x:%02x: sniff mode off while in use (%d)", kbd_leds ? "keyboard" : "mouse",
              b[0], b[1], b[2], b[3], b[4], b[5], st);
-    if (kbd_leds) return;  // keyboards: no sniff, default polling
-    flow_spec_t f = {.service_type = 2 /* guaranteed */, .token_rate = 1000, .peak_bandwidth = 0,
-                     .latency = 2500, .delay_variation = 0xFFFFFFFF};
-    ESP_LOGI("main", "mouse QoS: asking for 2.5 ms polling (%d)", BTM_SetQoS(b, &f, qos_done));
+    if (!kbd_leds) mouse_qos(b);
+    taskENTER_CRITICAL(&s_ip_mux);
+    memcpy(s_ip_link[slot].bda, b, 6);
+    s_ip_link[slot].mouse = !kbd_leds;
+    s_ip_link[slot].may_sniff = s_ip_link[slot].slept = s_ip_link[slot].sniffing = false;
+    idle_open(&s_ip[slot], ip_now());
+    taskEXIT_CRITICAL(&s_ip_mux);
 }
 #endif
 
@@ -243,6 +369,7 @@ static void help(void) {
            "  E<ms> <px>  the shared edge: cursor rests <ms> there, then a push of <px> crosses (until restart)\n",
            s_active + 1, devices_count());
 #if CONFIG_KM_PCS_VIA_C3
+    printf("  I<s>    a Classic keyboard/mouse may save power after <s> seconds without input (10 = default, 0 = never; until restart)\n");
     printf("  T<n> <kb>  test: a made-up clipboard text of <kb> KB as if copied on PC n (0 = 100 bytes)\n");
 #endif
 }
@@ -269,7 +396,26 @@ static void console_task(void *arg) {
         case 'v': hogp_consumer(s_active, 0xE9); ms(20); hogp_consumer(s_active, 0); break;
         case 'q': rate_test(10); break;
         case 'Q': rate_test(8); break;
-        case 's': hogp_status(); km_glue_signal_print(); break;
+        case 's':
+            hogp_status();
+            km_glue_signal_print();
+#if CONFIG_KM_PCS_VIA_C3
+            power_print();
+#endif
+            break;
+#if CONFIG_KM_PCS_VIA_C3
+        case 'I': {  // I<seconds>
+            char l[8] = {0};
+            int n = 0;
+            uint8_t ch;
+            while (n < (int)sizeof(l) - 1 && uart_read_bytes(UART_NUM_0, &ch, 1, pdMS_TO_TICKS(400)) == 1 && ch >= '0' && ch <= '9')
+                l[n++] = (char)ch;
+            if (n) s_ip_idle_ms = (uint32_t)atoi(l) * 1000;
+            printf("Classic keyboard/mouse: power saving %s (%lu s)\n", s_ip_idle_ms ? "after no input" : "off",
+                   (unsigned long)(s_ip_idle_ms / 1000));
+            break;
+        }
+#endif
         case 'u': km_glue_open_setup(); break;  // same as Right Ctrl + S
         case 'm': case '+': case '-': case 'a': case 'z': {
             char l[2] = {(char)c, 0};
@@ -353,6 +499,12 @@ void app_main(void) {
     ESP_ERROR_CHECK(km_glue_init());   // km_core + hogp (the two PCs)
 #if CONFIG_KM_PCS_VIA_C3
     setup_dev_init();                  // "Twindesk setup" for the setup page; not fatal
+#endif
+#if CONFIG_KM_PCS_VIA_C3
+    const esp_timer_create_args_t pt = {.callback = power_tick, .name = "idle_power"};
+    esp_timer_handle_t pt_h;
+    ESP_ERROR_CHECK(esp_timer_create(&pt, &pt_h));
+    ESP_ERROR_CHECK(esp_timer_start_periodic(pt_h, 100000));
 #endif
     ESP_ERROR_CHECK(bt_hid_init());    // keyboards and mice: reconnects stored ones
     ESP_LOGI(TAG, "free heap %lu bytes", (unsigned long)esp_get_free_heap_size());
