@@ -21,6 +21,7 @@
 #include "freertos/task.h"
 #include "bt_gap.h"
 #include "bt_hid.h"
+#include "dev_watch.h"
 #include "devices.h"
 #include "hogp.h"
 #include "idle_power.h"
@@ -351,7 +352,7 @@ static void help(void) {
            "  r       relative square      w  scroll wheel\n"
            "  v       volume up (media key)\n"
            "  q / Q   rate test at 10 ms / 7.5 ms -> 8 ms\n"
-           "  s       status               f  forget all PCs (then re-pair)\n"
+           "  s       status + devices     f  forget all PCs (then re-pair)\n"
            "  p       list paired PCs      d<n> forget paired PC n\n"
            "  X<n>    forget keyboard/mouse slot n\n"
            "  Per PC (n = 1 or 2, default the active PC; kept across restarts):\n"
@@ -399,6 +400,7 @@ static void console_task(void *arg) {
         case 's':
             hogp_status();
             km_glue_signal_print();
+            dev_watch_print();
 #if CONFIG_KM_PCS_VIA_C3
             power_print();
 #endif

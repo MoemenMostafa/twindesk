@@ -941,9 +941,12 @@ footer{font-family:var(--f-mono);font-size:12px;color:var(--muted);border-top:1p
       <ul class="guards">
         <li><span class="pill">solid</span><span>The PC that has the keyboard and mouse</span></li>
         <li><span class="pill">both blink</span><span>Bluetooth pairing is running</span></li>
-        <li><span class="pill">fast blink</span><span>Pairing found nothing or failed</span></li>
-        <li><span class="pill">short dark blip</span><span>Game mode is on</span></li>
-        <li><span class="pill">other LED flicks</span><span>Scroll Lock has locked the cursor</span></li>
+        <li class="rev-a rev-b rev-c"><span class="pill">fast blink</span><span>Pairing found nothing or failed</span></li>
+        <li class="rev-a rev-b rev-c"><span class="pill">short dark blip</span><span>Game mode is on</span></li>
+        <li class="rev-a rev-b rev-c"><span class="pill">other LED flicks</span><span>Scroll Lock has locked the cursor</span></li>
+        <li class="rev-d"><span class="pill">slow blink</span><span>That PC is not connected</span></li>
+        <li class="rev-d"><span class="pill">dark wink</span><span>A keyboard or mouse dropped while in use</span></li>
+        <li class="rev-d"><span class="pill">fast flicker</span><span>Right Ctrl + S doesn't know this PC's system yet</span></li>
       </ul>
     </div>
   </div>

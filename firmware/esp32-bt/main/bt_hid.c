@@ -203,6 +203,8 @@ __attribute__((weak)) void bt_hid_input_hook(int slot, bool held) { (void)slot; 
 __attribute__((weak)) void bt_hid_close_hook(int slot) { (void)slot; }
 // Rev D overrides this to learn each device's vendor ID by its source (an Apple keyboard keeps its Cmd key).
 __attribute__((weak)) void bt_hid_vendor_hook(uint8_t src, uint16_t vendor) { (void)src; (void)vendor; }
+// Rev D overrides this to tell a dropped keyboard or mouse from a sleeping one (the PC lights' dark wink).
+__attribute__((weak)) void bt_hid_slot_hook(int slot, bt_hid_slot_ev_t ev) { (void)slot; (void)ev; }
 
 static void on_open(esp_hidh_dev_t *dev) {
     const uint8_t *bda = esp_hidh_dev_bda_get(dev);
@@ -268,6 +270,7 @@ static void on_open(esp_hidh_dev_t *dev) {
              esp_hidh_dev_name_get(dev), n.nmaps, n.has_out, vendor);
 
     bt_hid_vendor_hook(KM_SRC_BT(slot), vendor);
+    bt_hid_slot_hook(slot, BT_HID_SLOT_OPEN);
     bt_hid_open_hook(slot, bda, (uint8_t)tr, n.has_out);
 
     if (n.has_out) {
@@ -286,6 +289,7 @@ static void on_close(esp_hidh_dev_t *dev) {
     }
     xSemaphoreGive(s_lock);
     if (slot < 0) return;
+    bt_hid_slot_hook(slot, BT_HID_SLOT_CLOSE);
     ESP_LOGI(TAG, "slot %d closed", slot);
     bt_hid_close_hook(slot);
     uint8_t src = KM_SRC_BT(slot);
@@ -304,6 +308,7 @@ static void on_input(esp_hidh_dev_t *dev, uint16_t map_index, uint16_t report_id
         xSemaphoreGive(s_lock);
         return;
     }
+    bt_hid_slot_hook(slot, BT_HID_SLOT_INPUT);  // any report counts, even one parsed to nothing
     slot_rt_t *r = &s_rt[slot];
     const hidp_layout_t *lay = map_index < r->nmaps ? r->lay[map_index] : NULL;
     if (!lay) {
